@@ -23,6 +23,47 @@ const ZOOM_ATTRIBUTE = 'data-dsh-image-zoom'
 const MIN_SCALE = 0.4
 const MAX_SCALE = 8
 
+/** An image smaller than this is a file-type/application icon, not a viewer. */
+const MIN_VIEWER_EDGE = 96
+
+/**
+ * Hidden or icon-classed images are never viewed pictures.
+ * @param image - candidate `<img>`.
+ * @returns whether the image is in a hidden subtree or has an icon class.
+ */
+function isHiddenOrIcon(image) {
+  if (image.closest('[aria-hidden="true"]') !== null) return true
+  if (image.getAttribute('aria-hidden') === 'true') return true
+  return image.closest('[class*="icon"], [class*="Icon"]') !== null
+}
+
+/**
+ * Whether an image is a UI glyph rather than a viewed picture. File cards use
+ * small application/file icons inside buttons, and the unsupported-preview
+ * empty state paints a 36px file-type glyph; none of those should become a
+ * zoom target just because they sit in a full-viewport preview layer.
+ * @param image - candidate `<img>`.
+ * @returns whether the image is nested in a button, hidden subtree or icon class.
+ */
+function isUiIcon(image) {
+  return isHiddenOrIcon(image) || image.closest('button') !== null
+}
+
+/**
+ * Whether an image can be the lightbox's viewed picture. The lightbox image
+ * itself may live inside a button (drag/context-menu wrapper), so only its
+ * size and hidden/icon markers disqualify it here.
+ * @param image - candidate `<img>`.
+ * @returns whether it is a sufficiently large non-icon image.
+ */
+function isViewerImage(image) {
+  if (isHiddenOrIcon(image)) return false
+  const rect = image.getBoundingClientRect()
+  if (rect.width < MIN_VIEWER_EDGE || rect.height < MIN_VIEWER_EDGE) return false
+  const naturalEdge = Math.max(image.naturalWidth || 0, image.naturalHeight || 0)
+  return naturalEdge === 0 || naturalEdge >= MIN_VIEWER_EDGE
+}
+
 /** Original inline transform/origin, restored by double click. */
 /** @type {WeakMap<Element, { transform: string, origin: string }>} */
 const originals = new WeakMap()
@@ -57,10 +98,10 @@ function findLightboxImage(target) {
   const dialog = target.closest('[role="dialog"][aria-modal="true"]')
   if (dialog === null || !isViewerElement(dialog)) return null
   for (const child of dialog.children) {
-    if (child.tagName === 'IMG') return child
+    if (child.tagName === 'IMG' && isViewerImage(child)) return child
     if (child.tagName !== 'DIV' || !isViewerElement(child)) continue
     for (const grandchild of child.children) {
-      if (grandchild.tagName === 'IMG') return grandchild
+      if (grandchild.tagName === 'IMG' && isViewerImage(grandchild)) return grandchild
     }
   }
   return null
@@ -161,7 +202,15 @@ function onWheel(event) {
   const target = event.target instanceof Element ? event.target : null
   if (target === null) return
   const scrollport = target.closest('[data-document-zoom-scrollport]')
-  if (scrollport !== null && target.closest('[data-image-preview]') !== null) {
+  const preview = target.closest('[data-image-preview]')
+  if (scrollport !== null && preview !== null) {
+    const surface = target.closest('[data-document-zoom-surface]')
+    const image = target instanceof HTMLImageElement ? target : null
+    /* Wait only over the image surface or a substantial image. Document
+     * previews also contain file-type icons, open-in-app buttons and other
+     * controls; a wheel over those must keep its normal scroll behaviour. */
+    const onImage = surface !== null || (image !== null && isUiIcon(image) === false)
+    if (!onImage) return
     if (translateSidebarWheel(scrollport, event)) {
       event.preventDefault()
       event.stopPropagation()

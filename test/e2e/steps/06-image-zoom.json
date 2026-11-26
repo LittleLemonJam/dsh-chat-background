@@ -107,6 +107,26 @@
       "expr": "(() => window.__zoomProbe !== undefined && window.__zoomProbe.ctrl === 1 && window.__zoomProbe.plain === 0)()"
     },
     {
+      "eval": "(() => { document.querySelector('[data-dsh-test-small-viewer]')?.remove(); const overlay=document.createElement('div'); overlay.setAttribute('data-dsh-test-small-viewer',''); overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-modal','true'); overlay.style.cssText='position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center'; const image=document.createElement('img'); image.src='/chat-backgrounds/files/sample-background.png'; image.style.cssText='width:48px;height:48px'; overlay.appendChild(image); document.body.appendChild(overlay); const rect=image.getBoundingClientRect(); image.dispatchEvent(new WheelEvent('wheel', { deltaY:-300, clientX:rect.left+10, clientY:rect.top+10, bubbles:true, cancelable:true })); return image.getAttribute('data-dsh-image-zoom'); })()"
+    },
+    {
+      "check": "a small file icon inside a dialog is not treated as a zoomable image",
+      "expr": "(() => { const image=document.querySelector('[data-dsh-test-small-viewer] img'); return image !== null && image.getAttribute('data-dsh-image-zoom') === null && (image.style.transform || '') === ''; })()"
+    },
+    {
+      "eval": "document.querySelector('[data-dsh-test-small-viewer]')?.remove(); 'removed'"
+    },
+    {
+      "eval": "(() => { const scrollport=document.createElement('div'); scrollport.setAttribute('data-document-zoom-scrollport',''); scrollport.style.cssText='position:fixed;left:20px;top:120px;width:200px;height:120px;z-index:2147483000;overflow:auto'; const surface=document.createElement('div'); surface.setAttribute('data-image-preview',''); const button=document.createElement('button'); const image=document.createElement('img'); image.src='/chat-backgrounds/files/sample-background.png'; image.style.cssText='width:32px;height:32px'; button.appendChild(image); surface.appendChild(button); scrollport.appendChild(surface); document.body.appendChild(scrollport); window.__zoomIconProbe={ctrl:0}; scrollport.addEventListener('wheel', (event)=>{ if(event.ctrlKey) window.__zoomIconProbe.ctrl += 1; }); const rect=image.getBoundingClientRect(); image.dispatchEvent(new WheelEvent('wheel', { deltaY:-120, clientX:rect.left+5, clientY:rect.top+5, bubbles:true, cancelable:true })); return JSON.stringify(window.__zoomIconProbe); })()"
+    },
+    {
+      "check": "a file icon inside the preview does not trigger the sidebar zoom gesture",
+      "expr": "(() => window.__zoomIconProbe !== undefined && window.__zoomIconProbe.ctrl === 0)()"
+    },
+    {
+      "eval": "document.querySelector('[data-document-zoom-scrollport]')?.remove(); delete window.__zoomIconProbe; 'removed'"
+    },
+    {
       "eval": "document.querySelector('[data-document-zoom-scrollport]')?.remove(); delete window.__zoomProbe; 'removed'"
     },
     {

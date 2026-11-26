@@ -1632,6 +1632,22 @@
   var ZOOM_ATTRIBUTE = "data-dsh-image-zoom";
   var MIN_SCALE = 0.4;
   var MAX_SCALE = 8;
+  var MIN_VIEWER_EDGE = 96;
+  function isHiddenOrIcon(image) {
+    if (image.closest('[aria-hidden="true"]') !== null) return true;
+    if (image.getAttribute("aria-hidden") === "true") return true;
+    return image.closest('[class*="icon"], [class*="Icon"]') !== null;
+  }
+  function isUiIcon(image) {
+    return isHiddenOrIcon(image) || image.closest("button") !== null;
+  }
+  function isViewerImage(image) {
+    if (isHiddenOrIcon(image)) return false;
+    const rect = image.getBoundingClientRect();
+    if (rect.width < MIN_VIEWER_EDGE || rect.height < MIN_VIEWER_EDGE) return false;
+    const naturalEdge = Math.max(image.naturalWidth || 0, image.naturalHeight || 0);
+    return naturalEdge === 0 || naturalEdge >= MIN_VIEWER_EDGE;
+  }
   var originals = /* @__PURE__ */ new WeakMap();
   var injectingWheel = false;
   function isViewerElement(element) {
@@ -1645,10 +1661,10 @@
     const dialog = target.closest('[role="dialog"][aria-modal="true"]');
     if (dialog === null || !isViewerElement(dialog)) return null;
     for (const child of dialog.children) {
-      if (child.tagName === "IMG") return child;
+      if (child.tagName === "IMG" && isViewerImage(child)) return child;
       if (child.tagName !== "DIV" || !isViewerElement(child)) continue;
       for (const grandchild of child.children) {
-        if (grandchild.tagName === "IMG") return grandchild;
+        if (grandchild.tagName === "IMG" && isViewerImage(grandchild)) return grandchild;
       }
     }
     return null;
@@ -1715,7 +1731,12 @@
     const target = event.target instanceof Element ? event.target : null;
     if (target === null) return;
     const scrollport = target.closest("[data-document-zoom-scrollport]");
-    if (scrollport !== null && target.closest("[data-image-preview]") !== null) {
+    const preview = target.closest("[data-image-preview]");
+    if (scrollport !== null && preview !== null) {
+      const surface = target.closest("[data-document-zoom-surface]");
+      const image2 = target instanceof HTMLImageElement ? target : null;
+      const onImage = surface !== null || image2 !== null && isUiIcon(image2) === false;
+      if (!onImage) return;
       if (translateSidebarWheel(scrollport, event)) {
         event.preventDefault();
         event.stopPropagation();
