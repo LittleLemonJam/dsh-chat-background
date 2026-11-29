@@ -2,6 +2,16 @@
 
 本项目遵循 [SemVer](https://semver.org/lang/zh-CN/)；版本号与 `package.json`、`client.js` banner 保持一致。
 
+## [1.2.1] - 2026-11-29
+
+多版本兼容版本，插件运行时功能不变。
+
+### 兼容
+
+- 兼容声明放宽到 DSH `>=0.2.1-rc.3`（0.2.1/0.2.2 系列），并加入 `dsh.compatibility.dshReleases` 已验证版本表。
+- 在 DSH 0.2.1-rc.5 上跑通全部 12 个 E2E 套件；0.2.2-rc.3 继续通过；0.2.0 因缺少 composer/settings 槽位不支持。
+- 新功能继续按能力检测降级：页头规则只在有 `pageBar` 结构的版本生效，月度/周度 token 需要本机 dsh-cost-meter 账本，缺少时不报错。
+
 ## [1.2.0] - 2026-11-15
 
 侧栏 Token 视图增加自然月与订阅周用量。

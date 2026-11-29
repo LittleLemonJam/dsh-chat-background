@@ -62,7 +62,7 @@ function fail(message) {
  * directly avoids every `cmd.exe` quoting problem with the space in
  * "E:\deepseek harness".
  * @param {string} candidate - executable or `.cmd` path.
- * @returns {{ kind: 'electron', exe: string, cliJs: string } | { kind: 'direct', command: string }}
+ * @returns {{ kind: 'electron', exe: string, cliJs: string } | { kind: 'direct', command: string } | { kind: 'cmd', command: string }}
  */
 function resolveInvocation(candidate) {
   if (process.platform === 'win32' && candidate.toLowerCase().endsWith('.cmd') && existsSync(candidate)) {
@@ -76,6 +76,8 @@ function resolveInvocation(candidate) {
        * Electron binary resolves it through the archive. */
       if (existsSync(exe)) return { kind: 'electron', exe, cliJs }
     }
+    /* Plain npm/global `.cmd` shims cannot be spawned directly on Windows. */
+    return { kind: 'cmd', command: resolve(candidate) }
   }
   return { kind: 'direct', command: candidate }
 }
@@ -92,6 +94,9 @@ function spawnInvocation(invocation, cliArgs, options) {
       ...options,
       env: { ...options.env, ELECTRON_RUN_AS_NODE: '1' }
     })
+  }
+  if (invocation.kind === 'cmd') {
+    return spawn('cmd.exe', ['/d', '/s', '/c', invocation.command, ...cliArgs], options)
   }
   return spawn(invocation.command, cliArgs, options)
 }
@@ -110,7 +115,12 @@ function commandWorks(candidate) {
             timeout: 30_000,
             env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
           })
-        : spawnSync(invocation.command, ['--version'], { encoding: 'utf8', timeout: 30_000 })
+        : invocation.kind === 'cmd'
+          ? spawnSync('cmd.exe', ['/d', '/s', '/c', invocation.command, '--version'], {
+              encoding: 'utf8',
+              timeout: 30_000
+            })
+          : spawnSync(invocation.command, ['--version'], { encoding: 'utf8', timeout: 30_000 })
     return result.status === 0 && String(result.stdout ?? '').trim() !== ''
   } catch {
     return false

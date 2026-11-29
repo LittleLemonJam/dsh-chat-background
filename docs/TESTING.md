@@ -19,7 +19,7 @@ CI（`.github/workflows/ci.yml`）在 ubuntu（Node 22/24）与 **Windows（Node
 
 ### 2.1 前置条件
 
-1. 本机已安装 DSH 桌面端（`>= 0.2.2-rc.1`）；
+1. 本机已安装 DSH 桌面端（`>= 0.2.1-rc.3`；CI 之外的兼容验证覆盖 0.2.1-rc.3（冒烟）、0.2.1-rc.5（全量）与 0.2.2-rc.3（全量））；
 2. 有 Edge 或 Chrome；
 3. 工具能定位到 DSH CLI：
    - 默认尝试 `dsh`（PATH）、环境变量 `DSH_CLI`，或 `--dsh <path>` 显式指定；

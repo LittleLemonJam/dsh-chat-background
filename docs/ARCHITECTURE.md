@@ -203,7 +203,9 @@ DSH 升级可能改变 DOM，插件的脆弱点与处理方式如下：
   `background-image` 渐变、`forced-colors` / `prefers-reduced-transparency` 分别有专门规则（`src/styles.js`）。
 - **可观测性**：宿主 `/health` 与浏览器 `window.__dshcb.diagnostics()` 报告版本、限制、栅栏与各锚点选择结果；
   功能静默降级时可据此定位（`src/diagnostics.js`）。
-- **兼容声明**只有 `engines.dsh`（`>=0.2.2-rc.1`）；在未声明兼容的新版本上验证通过后，再扩大范围。
+- **兼容声明**是 `engines.dsh`（`>=0.2.1-rc.3`）与 `dsh.compatibility.dshReleases` 的已验证版本表；
+  0.2.1/0.2.2 的槽位与 DOM 由同一组稳定钩子覆盖，页面页头规则和会话重测在缺少对应结构时自动降级；
+  0.2.0 缺少 composer/settings 槽位，不支持。
 
 ## 9. 扩展指南
 

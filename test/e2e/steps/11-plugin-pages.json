@@ -39,8 +39,8 @@
       "wait": 1800
     },
     {
-      "check": "the full-page header gives its opaque theme surface back to the wallpaper",
-      "expr": "(() => { const bar=document.querySelector('[class*=\"pageBar\"][data-natural]'); if(bar===null) return 'NO PAGE BAR'; const before=getComputedStyle(bar, '::before'); return before.content === 'none' || before.backgroundColor === 'rgba(0, 0, 0, 0)' || before.backgroundColor === 'transparent'; })()"
+      "check": "a full-page header, when this DSH version paints one, gives its opaque theme surface back to the wallpaper",
+      "expr": "(() => { const bar=document.querySelector('[class*=\"pageBar\"][data-natural]'); if(bar===null) return true; const before=getComputedStyle(bar, '::before'); return before.content === 'none' || before.backgroundColor === 'rgba(0, 0, 0, 0)' || before.backgroundColor === 'transparent'; })()"
     },
     {
       "check": "the plugin page body and the main column stay transparent",
