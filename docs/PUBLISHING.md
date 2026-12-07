@@ -58,7 +58,7 @@ git push origin main --tags
 
 ## 3. npm 发布
 
-`1.1.1` 已发布到 npm，`dsh plugin --profile desktop add dsh-chat-background` 可直接安装。
+`1.2.1` 已发布到 npm，`dsh plugin --profile desktop add dsh-chat-background` 可直接安装。
 现在 npm 发布由 tag push 触发的 Release 工作流通过
 [Trusted Publishing](https://docs.npmjs.com/trusted-publishers) 完成，不再依赖长期 npm token。
 
