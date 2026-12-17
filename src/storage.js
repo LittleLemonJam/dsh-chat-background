@@ -159,7 +159,7 @@ export function createSwitch({ key, onChange, defaultEnabled = true }) {
  *   default from (so the swatch shows what is actually painted).
  * @returns reader, applier and the value/change/reset triple for a row.
  */
-export function createColorSetting({ key, property, fallback, translucent = false, defaultToken = null }) {
+function createColorSetting({ key, property, fallback, translucent = false, defaultToken = null }) {
   const read = () => {
     const raw = readString(key)
     return raw !== null && /^#[0-9a-f]{6}$/iu.test(raw) ? raw : null

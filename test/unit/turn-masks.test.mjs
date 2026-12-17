@@ -37,6 +37,16 @@ test('groupTurnRanges: orders ranges by position, not by first sighting', () => 
   assert.equal(ranges[1].bottom, 420)
 })
 
+test('groupTurnRanges: preserves the first DOM item for gap anchoring', () => {
+  const first = { id: 'first-item' }
+  const ranges = groupTurnRanges([
+    { turn: '1', top: 20, bottom: 40, first },
+    { turn: '1', top: 0, bottom: 10 }
+  ])
+  assert.equal(ranges[0].top, 0)
+  assert.equal(ranges[0].first, first)
+})
+
 test('computeTurnCards: the first and last turns may use the full padding', () => {
   const cards = computeTurnCards([
     { key: '1', top: 0, bottom: 100 },

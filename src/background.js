@@ -45,6 +45,7 @@ import {
   VEIL_MIN
 } from './constants.js'
 import { recordDiagnostics } from './diagnostics.js'
+import { clearRightbarResize, isRightbarResizing, noteRightbarResize } from './interaction.js'
 import { isFullscreenPanel } from './lib/layout.js'
 import { cssColorToHex } from './lib/color.js'
 import { followThemeFromStorage, scrimThemeKey } from './lib/scrims.js'
@@ -110,7 +111,7 @@ export function isDark() {
 }
 
 /** Whether the user keeps separate scrim values for the light and dark themes. */
-export function readScrimFollowTheme() {
+function readScrimFollowTheme() {
   return followThemeFromStorage(readString(SCRIM_FOLLOW_THEME_KEY))
 }
 
@@ -144,22 +145,22 @@ function readRegionScrim(key, legacyKey, legacyDefault) {
 }
 
 /** Left sidebar scrim percentage. */
-export function readLeftScrim() {
+function readLeftScrim() {
   return readRegionScrim(SCRIM_LEFT_KEY, VEIL_KEY, VEIL_DEFAULT)
 }
 
 /** Text-card scrim percentage (one card per conversation turn). */
-export function readMainScrim() {
+function readMainScrim() {
   return readRegionScrim(SCRIM_MAIN_KEY, SCRIM_KEY, SCRIM_DEFAULT)
 }
 
 /** Whole main-window scrim percentage. */
-export function readWindowScrim() {
+function readWindowScrim() {
   return readScrimValue(SCRIM_WINDOW_KEY, SCRIM_WINDOW_DEFAULT, SCRIM_MIN, SCRIM_MAX)
 }
 
 /** Right sidebar scrim percentage. */
-export function readRightScrim() {
+function readRightScrim() {
   return readRegionScrim(SCRIM_RIGHT_KEY, VEIL_KEY, VEIL_DEFAULT)
 }
 
@@ -268,15 +269,17 @@ function conversationContainer() {
 }
 
 /** The elements currently marked as painters, pruned of detached nodes. */
-export function markedPainters() {
-  for (const element of [...painterMarks]) {
-    if (!element.isConnected) painterMarks.delete(element)
+function markedPainters() {
+  const live = []
+  for (const element of painterMarks) {
+    if (element.isConnected) live.push(element)
+    else painterMarks.delete(element)
   }
-  return [...painterMarks]
+  return live
 }
 
 /** Drop every painter mark. */
-export function clearPainters() {
+function clearPainters() {
   for (const element of painterMarks) element.removeAttribute(LIFT_ATTRIBUTE)
   painterMarks.clear()
 }
@@ -304,19 +307,19 @@ function clearColumn(attribute) {
  * CSS-module class, which keeps working across DSH builds and stops the broad
  * `[class*="root"]` selector from clearing other plugins' panels (`R2 F2`).
  */
-export function markSidebarColumn() {
+function markSidebarColumn() {
   const outlet = document.querySelector('[data-slot="sidebar"]')
   const column = outlet === null ? null : outlet.parentElement
   if (column !== null) column.setAttribute(SIDEBAR_COLUMN_ATTRIBUTE, '')
 }
 
 /** Mark the main conversation column. */
-export function markMainColumn() {
+function markMainColumn() {
   markColumn(MAIN_COLUMN_ATTRIBUTE, 'main')
 }
 
 /** Mark the right sidebar column. */
-export function markRightColumn() {
+function markRightColumn() {
   markColumn(RIGHT_COLUMN_ATTRIBUTE, 'rightbar')
 }
 
@@ -338,14 +341,40 @@ let fullscreenSuppressed = false
 /** Timer that removes the short no-animation marker. */
 let noAnimationTimer = 0
 
+/** Short-lived result cache so a resize drag does not scan every button per frame. */
+let exitFullscreenCache = { at: -Infinity, value: false }
+
+/** Forget the cached exit-fullscreen verdict after a DOM/label transition. */
+function invalidateExitFullscreenCache() {
+  exitFullscreenCache = { at: -Infinity, value: false }
+}
+
 /**
  * The app marks its fullscreen preview by relabelling the panel button to
  * "退出全屏 / Exit fullscreen". Watching that label survives panel re-renders,
  * portals and Escape/shortcuts, unlike looking for one exact panel element.
+ * A collapsed sidebar keeps its hidden panel DOM, including that button, so a
+ * label only counts while the control still has a visible box.
+ * @param force - bypass the short result cache after a label mutation.
  * @returns whether the app currently shows its exit-fullscreen control.
  */
-function hasExitFullscreenControl() {
-  return document.querySelector('button[aria-label="退出全屏"], button[aria-label="Exit fullscreen"]') !== null
+function hasExitFullscreenControl(force = false) {
+  const now = Date.now()
+  if (!force && now - exitFullscreenCache.at < 100) return exitFullscreenCache.value
+  let present = false
+  for (const button of document.querySelectorAll(
+    'button[aria-label="退出全屏"], button[aria-label="Exit fullscreen"]'
+  )) {
+    if (!button.isConnected) continue
+    const rect = button.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) continue
+    const style = getComputedStyle(button)
+    if (style.visibility === 'hidden' || style.display === 'none') continue
+    present = true
+    break
+  }
+  exitFullscreenCache = { at: now, value: present }
+  return present
 }
 
 /** Schedule one background re-check after the fullscreen grace window. */
@@ -367,6 +396,9 @@ let panelObserver = null
 /** @type {Element | null} */
 let observedPanel = null
 
+/** Last observed right-panel content width; initial observation is not a drag. */
+let observedPanelWidth = null
+
 /**
  * Watch the right panel's box so entering/leaving its fullscreen preview updates
  * the marker even when the app changes only inline styles.
@@ -376,10 +408,52 @@ function observeRightPanel(panel) {
   if (typeof ResizeObserver === 'undefined' || observedPanel === panel) return
   panelObserver?.disconnect()
   observedPanel = panel
-  panelObserver = new ResizeObserver(() => {
-    flushBackground()
+  observedPanelWidth = null
+  panelObserver = new ResizeObserver((entries) => {
+    const width = entries[0]?.contentRect?.width ?? panel.getBoundingClientRect().width
+    const changed = observedPanelWidth !== null && Math.abs(width - observedPanelWidth) > 0.5
+    observedPanelWidth = width
+    if (changed) {
+      noteRightbarResize(() => {
+        invalidateExitFullscreenCache()
+        flushBackground()
+      })
+    }
+    scheduleRightPanelRefresh()
   })
   panelObserver.observe(panel)
+}
+
+/** One pending lightweight right-panel refresh per animation frame. */
+let rightPanelFrame = 0
+
+/** Whether the lightweight refresh fell back to a timeout. */
+let rightPanelFrameIsTimeout = false
+
+/** Update only the right-panel fullscreen markers during a resize drag. */
+function runRightPanelRefresh() {
+  rightPanelFrame = 0
+  markRightPanel()
+}
+
+/** Schedule the lightweight right-panel marker refresh. */
+function scheduleRightPanelRefresh() {
+  if (rightPanelFrame !== 0) return
+  if (typeof window.requestAnimationFrame === 'function') {
+    rightPanelFrameIsTimeout = false
+    rightPanelFrame = window.requestAnimationFrame(runRightPanelRefresh)
+  } else {
+    rightPanelFrameIsTimeout = true
+    rightPanelFrame = window.setTimeout(runRightPanelRefresh, 16)
+  }
+}
+
+/** Cancel a pending lightweight right-panel refresh. */
+function cancelRightPanelRefresh() {
+  if (rightPanelFrame === 0) return
+  if (rightPanelFrameIsTimeout) window.clearTimeout(rightPanelFrame)
+  else window.cancelAnimationFrame(rightPanelFrame)
+  rightPanelFrame = 0
 }
 
 /** Remove every fullscreen marker and offset variable immediately. */
@@ -415,6 +489,7 @@ function silenceTransitions() {
  */
 function suppressFullscreenForExit() {
   fullscreenSuppressed = true
+  invalidateExitFullscreenCache()
   clearFullscreenLayer()
   silenceTransitions()
   applyBackground(readSelection())
@@ -427,16 +502,18 @@ function suppressFullscreenForExit() {
  * underneath from showing through in that mode (and looks identical in the
  * normal, column-sized state).
  */
-export function markRightPanel() {
+function markRightPanel() {
   if (observedPanel !== null && !observedPanel.isConnected) {
     panelObserver?.disconnect()
     panelObserver = null
     observedPanel = null
+    observedPanelWidth = null
   }
   const outlet = document.querySelector('[data-slot="rightbar"]')
   const column = outlet === null ? null : outlet.parentElement
   const panel = outlet === null ? null : outlet.querySelector('[class*="panel"]')
   const root = document.documentElement
+  const columnWidth = column === null ? 0 : column.getBoundingClientRect().width
   const labelFull = hasExitFullscreenControl()
   if (!labelFull) fullscreenSuppressed = false
   if (labelFull) fullscreenGraceUntil = Math.max(fullscreenGraceUntil, Date.now() + 300)
@@ -448,11 +525,14 @@ export function markRightPanel() {
       { width: window.innerWidth, height: window.innerHeight }
     )
   }
-  const full = !fullscreenSuppressed && (labelFull || measured || Date.now() < fullscreenGraceUntil)
+  /* A collapsed right sidebar keeps its panel DOM alive. Without this gate the
+   * hidden "退出全屏" button or the panel's leftover full-width box would keep
+   * the fullscreen marker and its opaque overlay over the whole main window. */
+  const full = columnWidth > 0 && !fullscreenSuppressed && (labelFull || measured || Date.now() < fullscreenGraceUntil)
   if (full) {
     if (!root.hasAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)) root.setAttribute(RIGHT_FULLSCREEN_ATTRIBUTE, '')
   } else {
-    root.removeAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)
+    if (root.hasAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)) root.removeAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)
     fullscreenGraceUntil = 0
   }
   if (full && !labelFull) scheduleFullscreenRecheck()
@@ -472,13 +552,41 @@ export function markRightPanel() {
     const columnLeft = column === null ? 0 : column.getBoundingClientRect().left
     const offset = Math.round(leftWidth - columnLeft)
     const width = Math.round(window.innerWidth - leftWidth)
-    root.style.setProperty('--dsh-chat-background-full-left', offset + 'px')
-    root.style.setProperty('--dsh-chat-background-full-width', width + 'px')
+    const leftValue = offset + 'px'
+    const widthValue = width + 'px'
+    if (root.style.getPropertyValue('--dsh-chat-background-full-left') !== leftValue) {
+      root.style.setProperty('--dsh-chat-background-full-left', leftValue)
+    }
+    if (root.style.getPropertyValue('--dsh-chat-background-full-width') !== widthValue) {
+      root.style.setProperty('--dsh-chat-background-full-width', widthValue)
+    }
   } else if (!full) {
-    root.style.removeProperty('--dsh-chat-background-full-left')
-    root.style.removeProperty('--dsh-chat-background-full-width')
+    if (root.style.getPropertyValue('--dsh-chat-background-full-left') !== '') {
+      root.style.removeProperty('--dsh-chat-background-full-left')
+    }
+    if (root.style.getPropertyValue('--dsh-chat-background-full-width') !== '') {
+      root.style.removeProperty('--dsh-chat-background-full-width')
+    }
   }
   observeRightPanel(panel)
+}
+
+/**
+ * The layout grid that owns the three columns. DSH 0.3 inserted a `mainPanel`
+ * wrapper between the `main` slot outlet and the grid, so walking exactly two
+ * parents from the outlet would mark the center column instead of the grid.
+ * @returns the grid frame element, or the legacy parent fallback.
+ */
+function layoutFrame() {
+  const outlet = document.querySelector('[data-slot="main"]')
+  const column = outlet === null ? null : outlet.parentElement
+  let frame = column === null ? null : column.parentElement
+  while (frame !== null && frame !== document.body && frame !== document.documentElement) {
+    const style = getComputedStyle(frame)
+    if (style.display === 'grid' || style.display === 'inline-grid') return frame
+    frame = frame.parentElement
+  }
+  return column === null ? null : column.parentElement
 }
 
 /**
@@ -486,10 +594,8 @@ export function markRightPanel() {
  * marker window is used instead of a permanent transition so dragging the
  * sidebar edge stays 1:1 with the pointer.
  */
-export function animateLayoutFrame() {
-  const outlet = document.querySelector('[data-slot="main"]')
-  const column = outlet === null ? null : outlet.parentElement
-  const frame = column === null ? null : column.parentElement
+function animateLayoutFrame() {
+  const frame = layoutFrame()
   if (frame === null) return
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
   if (!reduced) frame.setAttribute(FRAME_ANIMATING_ATTRIBUTE, '')
@@ -507,9 +613,10 @@ export function animateLayoutFrame() {
  * @returns an uninstall function.
  */
 export function installRightbarGestures() {
-  let labelFull = hasExitFullscreenControl()
+  let labelFull = hasExitFullscreenControl(true)
   const observer = new MutationObserver(() => {
-    const next = hasExitFullscreenControl()
+    if (isRightbarResizing()) return
+    const next = hasExitFullscreenControl(true)
     if (next === labelFull) return
     labelFull = next
     flushBackground()
@@ -524,7 +631,13 @@ export function installRightbarGestures() {
     const target = event.target instanceof Element ? event.target.closest('button[aria-label]') : null
     if (target === null) return
     const label = target.getAttribute('aria-label') ?? ''
-    if (/打开右侧边栏|收起右侧边栏|open right sidebar|collapse right sidebar/i.test(label)) {
+    if (/打开右侧边栏|收起右侧边栏|open right sidebar|collapse right sidebar|close right sidebar/i.test(label)) {
+      if (
+        /收起右侧边栏|collapse right sidebar|close right sidebar/i.test(label) &&
+        document.documentElement.hasAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)
+      ) {
+        suppressFullscreenForExit()
+      }
       animateLayoutFrame()
       return
     }
@@ -537,6 +650,7 @@ export function installRightbarGestures() {
     }
     if (/^全屏$|^fullscreen$/i.test(label)) {
       if (document.querySelector('[data-dsh-chat-background-right-panel]') === null) return
+      invalidateExitFullscreenCache()
       fullscreenSuppressed = false
       silenceTransitions()
       fullscreenGraceUntil = Date.now() + 700
@@ -567,10 +681,8 @@ export function installRightbarGestures() {
 /**
  * Mark the layout frame (the grid that owns the three columns).
  */
-export function markLayoutFrame() {
-  const outlet = document.querySelector('[data-slot="main"]')
-  const column = outlet === null ? null : outlet.parentElement
-  const frame = column === null ? null : column.parentElement
+function markLayoutFrame() {
+  const frame = layoutFrame()
   if (frame !== null && !frame.hasAttribute(LAYOUT_FRAME_ATTRIBUTE)) frame.setAttribute(LAYOUT_FRAME_ATTRIBUTE, '')
 }
 
@@ -615,7 +727,7 @@ function nudgeNativeTitlebar(active) {
  * Unmatched rules cost nothing at runtime.
  * @param elements - currently measured opaque containers.
  */
-export function syncDynamicRules(elements) {
+function syncDynamicRules(elements) {
   if (typeof document === 'undefined') return false
   let tag = document.querySelector(`style[data-plugin-css=${cssString(DYNAMIC_TAG_ID)}]`)
   if (tag === null) {
@@ -749,7 +861,10 @@ export function applyBackground(selection) {
   const painted = markPainters()
   const needsPaint =
     signature !== markSignature || container !== markContainer || painted.elements.length === 0 || painted.changed
-  if (sameVars && !needsPaint) return
+  if (sameVars && !needsPaint) {
+    updateTurnMasks()
+    return
+  }
   if (needsPaint) {
     markSignature = signature
     markContainer = container
@@ -792,19 +907,19 @@ export function applyBackground(selection) {
  * removes the white flash on session switches.
  */
 export function flushBackground() {
+  /* A right-panel width drag updates its lightweight marker every frame; the
+   * full scan waits for the resize to settle instead of running 60 times/s. */
+  if (isRightbarResizing()) return
   if (flushHandle !== 0) return
   const run = () => {
     flushHandle = 0
+    if (isRightbarResizing()) return
     applyBackground(readSelection())
     /* Both injected elements are measured from live geometry, so they follow the
      * composer and the sidebar on the same deferred pass. In steady state
      * applyBackground wrote nothing, so this read does not force a reflow. */
     renderComposerStrip()
     renderTokenTotal()
-    /* The per-turn veils follow the conversation flow; the resize observer on
-     * the reading column covers pure-layout changes, this pass covers DOM
-     * rebuilds (session switches, new nodes). */
-    updateTurnMasks()
   }
   if (typeof window.requestAnimationFrame === 'function') {
     flushIsTimeout = false
@@ -839,6 +954,9 @@ export function invalidatePainters() {
  * the plugin's disposal so a disable or hot replacement leaves no residue
  * (`BG-08`).
  */ export function teardownVisuals() {
+  cancelRightPanelRefresh()
+  clearRightbarResize()
+  invalidateExitFullscreenCache()
   if (flushHandle !== 0) {
     if (flushIsTimeout) window.clearTimeout(flushHandle)
     else window.cancelAnimationFrame(flushHandle)
@@ -855,6 +973,7 @@ export function invalidatePainters() {
   panelObserver?.disconnect()
   panelObserver = null
   observedPanel = null
+  observedPanelWidth = null
   fullscreenGraceUntil = 0
   fullscreenSuppressed = false
   if (noAnimationTimer !== 0) window.clearTimeout(noAnimationTimer)

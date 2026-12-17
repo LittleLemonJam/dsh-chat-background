@@ -76,7 +76,7 @@ function sendJson(response, status, value, options = {}) {
       'content-type': 'application/json; charset=utf-8',
       'content-length': String(body.byteLength),
       'cache-control': 'no-store',
-      ...(options.headers ?? {})
+      ...options.headers
     })
   )
   response.end(options.head === true ? undefined : body)
@@ -97,7 +97,7 @@ function sendError(response, status, message, options = {}) {
       'content-type': 'text/plain; charset=utf-8',
       'content-length': String(body.byteLength),
       'cache-control': 'no-store',
-      ...(options.headers ?? {})
+      ...options.headers
     })
   )
   response.end(options.head === true ? undefined : body)

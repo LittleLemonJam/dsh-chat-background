@@ -13,13 +13,13 @@
  * The ledger is another plugin's storage, so every field is optional and a
  * missing/changed ledger simply leaves the extra lines unavailable.
  */
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 
 /** Maximum ledger size worth parsing on the poll path. */
 const MAX_LEDGER_BYTES = 64 * 1024 * 1024
 
 /** Source label included in the route payload. */
-export const TOKEN_WINDOW_SOURCE = 'dsh-cost-meter'
+const TOKEN_WINDOW_SOURCE = 'dsh-cost-meter'
 
 /** Token buckets tracked by the cost-meter day records. */
 const DAY_TOKEN_KEYS = ['input', 'output', 'cacheRead', 'cacheWrite']
@@ -56,6 +56,47 @@ export function localMonthWindow(now) {
     from: start.toISOString(),
     to: end.toISOString()
   }
+}
+
+/**
+ * The local `YYYY-MM-DD` key for an epoch timestamp. Ledger day records are
+ * keyed by local date, so a timestamp window is compared with them by local
+ * date rather than by its UTC date.
+ * @param ms - epoch milliseconds.
+ * @returns the local date key.
+ */
+function localDayKey(ms) {
+  const date = new Date(ms)
+  const pad = (value) => String(value).padStart(2, '0')
+  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/**
+ * Sum the ledger's local-day token records that overlap a timestamp window.
+ * The day table is the same source as the monthly total, so both lines agree
+ * on what "tokens used" means (input, output and cache traffic).
+ * @param ledger - parsed ledger.
+ * @param startMs - inclusive window start.
+ * @param endMs - exclusive window end.
+ * @returns the summed tokens and the number of contributing days.
+ */
+function sumDaysInWindow(ledger, startMs, endMs) {
+  const days = ledger?.days
+  if (days === null || typeof days !== 'object') return null
+  const firstKey = localDayKey(startMs)
+  /* A local-day record covers its whole date, so the last matching date is the
+   * date containing the instant just before the exclusive end. */
+  const lastKey = localDayKey(Math.max(startMs, endMs - 1))
+  let tokens = 0
+  let daysCounted = 0
+  for (const [date, day] of Object.entries(days)) {
+    if (date < firstKey || date > lastKey) continue
+    const amount = tokensOfDay(day)
+    if (amount <= 0) continue
+    tokens += amount
+    daysCounted += 1
+  }
+  return { tokens, days: daysCounted }
 }
 
 /**
@@ -138,10 +179,18 @@ export function readWeeklyTokens(ledger, now) {
   const sample = covering ?? samples[0]
   if (sample === undefined) return null
   const endMs = Math.min(now, sample.resetMs)
-  let tokens = Number.isFinite(sample.tokens) && sample.tokens >= 0 ? sample.tokens : null
+  /* `lt` is the plan-only local counter captured by the last quota sample; it
+   * can lag between quota polls and excludes API-class/cache traffic, which
+   * made this line look tiny next to the monthly and total lines. Prefer the
+   * same local-day ledger the month total uses, then keep the old sample and
+   * hourly-bucket fallbacks for ledgers that have no day table. */
+  const days = sumDaysInWindow(ledger, sample.startMs, endMs)
+  let tokens = days === null ? null : days.tokens
+  if (tokens === null) tokens = Number.isFinite(sample.tokens) && sample.tokens >= 0 ? sample.tokens : null
   if (tokens === null) tokens = sumHourlyBuckets(ledger, sample.startMs, endMs)
   return {
     tokens,
+    days: days === null ? null : days.days,
     percent: Number.isFinite(sample.percent) ? sample.percent : null,
     windowStart: new Date(sample.startMs).toISOString(),
     windowEnd: new Date(sample.resetMs).toISOString(),
@@ -172,9 +221,11 @@ export function readTokenWindowsFromLedger(ledger, now = Date.now()) {
  */
 export async function readTokenWindows(ledgerPath, now = Date.now()) {
   try {
-    const info = await readFile(ledgerPath, 'utf8')
-    if (Buffer.byteLength(info) > MAX_LEDGER_BYTES) return null
-    const ledger = JSON.parse(info)
+    const info = await stat(ledgerPath)
+    if (!info.isFile() || info.size > MAX_LEDGER_BYTES) return null
+    const text = await readFile(ledgerPath, 'utf8')
+    if (Buffer.byteLength(text) > MAX_LEDGER_BYTES) return null
+    const ledger = JSON.parse(text)
     return readTokenWindowsFromLedger(ledger, now)
   } catch {
     return null

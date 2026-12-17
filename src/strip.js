@@ -14,6 +14,7 @@
  */
 import { ACTIVE_ATTRIBUTE, STRIP_ATTRIBUTE } from './constants.js'
 import { recordDiagnostics } from './diagnostics.js'
+import { isRightbarResizing } from './interaction.js'
 import { settings } from './settings.js'
 
 /** @type {Element | null} */
@@ -42,8 +43,11 @@ let observedComposerWrapper = null
 function ensureComposerSizing(wrapper) {
   if (typeof ResizeObserver === 'undefined') return
   if (observedComposerWrapper === wrapper && stripResizeObserver !== null) return
-  if (stripResizeObserver === null) stripResizeObserver = new ResizeObserver(() => renderComposerStrip())
-  else stripResizeObserver.disconnect()
+  if (stripResizeObserver === null) {
+    stripResizeObserver = new ResizeObserver(() => {
+      if (!isRightbarResizing()) renderComposerStrip()
+    })
+  } else stripResizeObserver.disconnect()
   stripResizeObserver.observe(wrapper)
   observedComposerWrapper = wrapper
 }
@@ -253,10 +257,11 @@ export function renderComposerStrip() {
   const existing = document.querySelector(`[${STRIP_ATTRIBUTE}]`)
   const active = document.documentElement.hasAttribute(ACTIVE_ATTRIBUTE)
   const wrapper = findComposerWrapper()
-  if (!settings().switches.strip.read() || !active || wrapper === null) {
+  const enabled = settings().switches.strip.read()
+  if (!enabled || !active || wrapper === null) {
     if (existing !== null) existing.remove()
     recordDiagnostics({
-      strip: { visible: false, wrapper: wrapper !== null, active, enabled: settings().switches.strip.read() }
+      strip: { visible: false, wrapper: wrapper !== null, active, enabled }
     })
     return null
   }

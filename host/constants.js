@@ -6,7 +6,7 @@
  */
 
 /** Route namespace owned by this plugin. */
-export const ROUTE_ROOT = '/chat-backgrounds'
+const ROUTE_ROOT = '/chat-backgrounds'
 
 /** Lists the background folder's images as JSON. */
 export const LIST_PATH = `${ROUTE_ROOT}/list`

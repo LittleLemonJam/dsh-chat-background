@@ -96,7 +96,7 @@ const patch = await readFile(patchPath, 'utf8')
 /** @type {string[]} */
 const changes = []
 
-const dependencies = { ...(manifest.dependencies ?? {}) }
+const dependencies = { ...manifest.dependencies }
 for (const legacy of ['@local/dsh-chat-background']) {
   if (legacy in dependencies) {
     delete dependencies[legacy]

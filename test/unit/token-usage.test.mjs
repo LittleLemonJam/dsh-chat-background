@@ -159,6 +159,29 @@ test('readTokenTotalsFromServices: sums cached tokenUsage projection values', as
   assert.equal(totals.source, 'services')
 })
 
+test('readTokenTotalsFromServices: uses the DSH 0.3 projection reader when available', async () => {
+  const calls = []
+  const projections = {
+    getProjectionsFromCache(header, keys, options) {
+      calls.push({ header, keys, options })
+      if (header.id === 'a') return { values: { tokenUsage: { uncachedInputTokens: 7, outputTokens: 8 } } }
+      return undefined
+    }
+  }
+  const persistence = {
+    async list() {
+      return [{ header: { id: 'a', version: 2 } }, { header: { id: 'b', version: 2 } }]
+    }
+  }
+  const totals = await readTokenTotalsFromServices({ persistence, projections })
+  assert.ok(totals !== null)
+  assert.equal(totals.total, 15)
+  assert.equal(totals.sessions, 2)
+  assert.equal(totals.countedSessions, 1)
+  assert.deepEqual(calls[0].keys, ['tokenUsage'])
+  assert.deepEqual(calls[0].options, { acceptLowerFormatVersion: true })
+})
+
 test('readTokenTotalsFromServices: tolerates malformed values and missing listings', async () => {
   const projectionCache = {
     cachedSnapshot() {

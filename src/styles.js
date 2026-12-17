@@ -31,7 +31,7 @@ import {
 } from './constants.js'
 
 const active = `html[${ACTIVE_ATTRIBUTE}]`
-export const css = `
+const css = `
 /* ---- background image ---------------------------------------------------- */
 
 ${active} {
@@ -325,18 +325,18 @@ ${active} [${LAYOUT_FRAME_ATTRIBUTE}][${FRAME_ANIMATING_ATTRIBUTE}] {
   transition: grid-template-columns 300ms cubic-bezier(.4, 0, .2, 1) !important;
 }
 
-/* The session list's own bottom fade ends on the fixed sidebar fill
- * (linear-gradient(to bottom, transparent, var(--dsw-specific-sidebar-fill))),
- * which becomes a light band above the account row once the sidebar is
- * transparent. Re-point its end colour at the veil so it still fades out
- * instead of leaving an edge.
+/* The session list and footer have their own bottom fade ending on the fixed
+ * sidebar fill (for example DSH 0.3's scrollFade class, a camelCase name),
+ * which becomes an opaque light/white band above the account row once the
+ * sidebar is transparent. Match fade names case-insensitively and drop their
+ * background so the wallpaper/scrim shows through.
  *
- * Scoped to the workspace slot inside the sidebar: a bare [class*="fade"] also
- * matches the conversation turn-rail masks and group-body masks, and painting a
+ * Scoped to the workspace slot / sidebar column: a bare [class*="fade" i] also
+ * matches conversation turn-rail masks and group-body masks, and painting a
  * background on those leaves visible bars (BG-03). */
-${active} [data-slot="sidebar.workspaces"] [class*="fade"],
-${active} [${SIDEBAR_COLUMN_ATTRIBUTE}] [class*="fade"] {
-  background: linear-gradient(180deg, transparent, var(--dsh-chat-background-scrim-left, transparent)) !important;
+${active} [data-slot="sidebar.workspaces"] [class*="fade" i],
+${active} [${SIDEBAR_COLUMN_ATTRIBUTE}] [class*="fade" i] {
+  background: none !important;
 }
 
 /* Windows desktop draws a 40px title-bar fill on the app frame's ::before

@@ -28,7 +28,7 @@ function createResponse() {
   response.headers = {}
   response.writeHead = (status, headers) => {
     response.statusCode = status
-    response.headers = { ...response.headers, ...(headers ?? {}) }
+    response.headers = { ...response.headers, ...headers }
     return response
   }
   response.setHeader = (name, value) => {

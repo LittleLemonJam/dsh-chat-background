@@ -80,9 +80,16 @@ function resolveTrustedHosts(ctx) {
 function createTokenProvider(ctx, tokenDirectory, ledgerPath) {
   const serviceTotals = async () => {
     const persistence = ctx.get?.('sessionPersistence')
+    const projections = ctx.get?.('sessionProjections')
     const projectionCache = ctx.get?.('sessionProjectionCache')
-    if (typeof persistence?.list !== 'function' || typeof projectionCache?.cachedSnapshot !== 'function') return null
-    return readTokenTotalsFromServices({ persistence, projectionCache })
+    if (typeof persistence?.list !== 'function') return null
+    if (
+      typeof projections?.getProjectionsFromCache !== 'function' &&
+      typeof projectionCache?.cachedSnapshot !== 'function'
+    ) {
+      return null
+    }
+    return readTokenTotalsFromServices({ persistence, projections, projectionCache })
   }
   return async () => {
     let totals = null

@@ -24,7 +24,7 @@ export function bindReact(require) {
 }
 
 /** The bound React namespace. */
-export function getReact() {
+function getReact() {
   if (binding === null) throw new Error('dsh-chat-background: React was not bound before first render')
   return binding.React
 }

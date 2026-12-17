@@ -14,7 +14,8 @@
  */
 import { ACTIVE_ATTRIBUTE, READ_COLUMN_ATTRIBUTE } from './constants.js'
 import { recordDiagnostics } from './diagnostics.js'
-import { computeTurnCards } from './lib/turn-masks.js'
+import { isRightbarResizing } from './interaction.js'
+import { computeTurnCards, groupTurnRanges } from './lib/turn-masks.js'
 
 /** Stable slot of the conversation flow (the turn items live inside it). */
 const FLOW_SELECTOR = '[data-slot="conversation.chat.flow"]'
@@ -152,7 +153,7 @@ function ensureLayer(nextColumn) {
   }
   if (resizeObserver === null && typeof ResizeObserver !== 'undefined' && column !== null) {
     resizeObserver = new ResizeObserver(() => {
-      scheduleTurnMaskUpdate()
+      if (!isRightbarResizing()) scheduleTurnMaskUpdate()
     })
     resizeObserver.observe(column)
   }
@@ -167,28 +168,21 @@ function ensureLayer(nextColumn) {
  * @returns the turn groups, ordered top to bottom, with their first DOM item.
  */
 function measureTurns(flow, originTop) {
-  const turns = []
-  const byKey = new Map()
+  const items = []
   for (const item of flow.querySelectorAll(ITEM_SELECTOR)) {
     if (item.closest('[hidden]') !== null) continue
     const itemRect = item.getBoundingClientRect()
     if (itemRect.width <= 0 || itemRect.height <= 0) continue
     const turn = item.getAttribute('data-chat-turn') ?? ''
     if (turn === '') continue
-    const top = itemRect.top - originTop
-    const bottom = itemRect.bottom - originTop
-    const existing = byKey.get(turn)
-    if (existing === undefined) {
-      const group = { key: turn, top, bottom, first: item }
-      byKey.set(turn, group)
-      turns.push(group)
-    } else {
-      if (top < existing.top) existing.top = top
-      if (bottom > existing.bottom) existing.bottom = bottom
-    }
+    items.push({
+      turn,
+      top: itemRect.top - originTop,
+      bottom: itemRect.bottom - originTop,
+      first: item
+    })
   }
-  turns.sort((left, right) => left.top - right.top)
-  return turns
+  return groupTurnRanges(items)
 }
 
 /**
@@ -205,7 +199,7 @@ function syncTurnGaps(turns) {
   const desired = new Map()
   for (let index = 1; index < turns.length; index += 1) {
     const first = turns[index].first
-    if (first !== null) desired.set(first, TURN_GAP + 'px')
+    if (first !== undefined && first !== null) desired.set(first, TURN_GAP + 'px')
   }
   let changed = false
   for (const [element] of boundaries) {
@@ -244,13 +238,10 @@ function refresh() {
   const style = getComputedStyle(nextColumn)
   const paddingLeft = Number.parseFloat(style.paddingLeft) || 0
   const paddingRight = Number.parseFloat(style.paddingRight) || 0
-  const borderLeft = Number.parseFloat(style.borderLeftWidth) || 0
   const borderTop = Number.parseFloat(style.borderTopWidth) || 0
   const rect = nextColumn.getBoundingClientRect()
   const scrollTop = nextColumn.scrollTop || 0
-  const scrollLeft = nextColumn.scrollLeft || 0
   const originTop = rect.top + borderTop - scrollTop
-  const originLeft = rect.left + borderLeft - scrollLeft
   const contentWidth = Math.max(0, nextColumn.clientWidth - paddingLeft - paddingRight)
 
   /* One module per conversation turn: every flow item of the turn contributes
@@ -324,7 +315,7 @@ function recordTurnMaskDiagnostics(value) {
 }
 
 /** Schedule one refresh on the next animation frame. */
-export function scheduleTurnMaskUpdate() {
+function scheduleTurnMaskUpdate() {
   if (frame !== 0) return
   if (typeof window.requestAnimationFrame !== 'function') {
     refresh()

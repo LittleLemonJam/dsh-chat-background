@@ -1,5 +1,5 @@
 /**
- * dsh-chat-background v1.2.1
+ * dsh-chat-background v1.2.3
  * Chat background image, sidebar veil, composer strip, task progress bar and all-session token total for the DeepSeek Harness (DSH) Web GUI.
  * @author LittleLemonJam
  * @license MIT
@@ -99,10 +99,37 @@
   }
   function diagnosticsSnapshot() {
     return {
-      version: true ? "1.2.1" : "unknown",
+      version: true ? "1.2.3" : "unknown",
       updatedAt: Date.now(),
       ...state
     };
+  }
+
+  // src/interaction.js
+  var rightbarResizing = false;
+  var settleTimer = 0;
+  var settleCallback = null;
+  function isRightbarResizing() {
+    return rightbarResizing;
+  }
+  function noteRightbarResize(callback, delay = 140) {
+    rightbarResizing = true;
+    settleCallback = typeof callback === "function" ? callback : null;
+    if (typeof setTimeout !== "function") return;
+    if (settleTimer !== 0) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = 0;
+      rightbarResizing = false;
+      const run = settleCallback;
+      settleCallback = null;
+      if (run !== null) run();
+    }, delay);
+  }
+  function clearRightbarResize() {
+    if (settleTimer !== 0 && typeof clearTimeout === "function") clearTimeout(settleTimer);
+    settleTimer = 0;
+    rightbarResizing = false;
+    settleCallback = null;
   }
 
   // src/lib/layout.js
@@ -151,8 +178,11 @@
   function ensureComposerSizing(wrapper) {
     if (typeof ResizeObserver === "undefined") return;
     if (observedComposerWrapper === wrapper && stripResizeObserver !== null) return;
-    if (stripResizeObserver === null) stripResizeObserver = new ResizeObserver(() => renderComposerStrip());
-    else stripResizeObserver.disconnect();
+    if (stripResizeObserver === null) {
+      stripResizeObserver = new ResizeObserver(() => {
+        if (!isRightbarResizing()) renderComposerStrip();
+      });
+    } else stripResizeObserver.disconnect();
     stripResizeObserver.observe(wrapper);
     observedComposerWrapper = wrapper;
   }
@@ -276,10 +306,11 @@
     const existing = document.querySelector(`[${STRIP_ATTRIBUTE}]`);
     const active2 = document.documentElement.hasAttribute(ACTIVE_ATTRIBUTE);
     const wrapper = findComposerWrapper();
-    if (!settings().switches.strip.read() || !active2 || wrapper === null) {
+    const enabled = settings().switches.strip.read();
+    if (!enabled || !active2 || wrapper === null) {
       if (existing !== null) existing.remove();
       recordDiagnostics({
-        strip: { visible: false, wrapper: wrapper !== null, active: active2, enabled: settings().switches.strip.read() }
+        strip: { visible: false, wrapper: wrapper !== null, active: active2, enabled }
       });
       return null;
     }
@@ -688,8 +719,12 @@
 
   // src/token-total.js
   var tokenValue = null;
+  var tokenRequest = null;
+  var tokenGeneration = 0;
   function resetTokenTotal() {
     tokenValue = null;
+    tokenRequest = null;
+    tokenGeneration += 1;
   }
   var cachedAnchor = null;
   function readTokenSize() {
@@ -699,7 +734,10 @@
     document.documentElement.style.setProperty("--dsh-token-size", `${readTokenSize()}px`);
   }
   function refreshTokenTotal() {
-    return fetch(TOKEN_URL, { headers: { accept: "application/json" } }).then((response) => response.ok ? response.json() : null).then((payload) => {
+    if (tokenRequest !== null) return tokenRequest;
+    const generation = tokenGeneration;
+    const request2 = fetch(TOKEN_URL, { headers: { accept: "application/json" } }).then((response) => response.ok ? response.json() : null).then((payload) => {
+      if (generation !== tokenGeneration) return payload;
       if (payload !== null && typeof payload === "object") {
         tokenValue = payload;
         recordDiagnostics({
@@ -720,6 +758,11 @@
       recordDiagnostics({ token: { status: "network-error", error: String(error), at: Date.now() } });
       return null;
     });
+    const wrapped = request2.finally(() => {
+      if (tokenRequest === wrapped) tokenRequest = null;
+    });
+    tokenRequest = wrapped;
+    return wrapped;
   }
   function findAccountAnchor() {
     if (cachedAnchor !== null && cachedAnchor.parent.isConnected && (cachedAnchor.before === null || cachedAnchor.before.isConnected)) {
@@ -750,6 +793,7 @@
     return null;
   }
   function renderTokenTotal() {
+    if (isRightbarResizing()) return document.querySelector(`[${TOKEN_NODE_ATTRIBUTE}]`);
     const copy = copyNow();
     const existing = document.querySelector(`[${TOKEN_NODE_ATTRIBUTE}]`);
     if (!settings().switches.token.read()) {
@@ -796,9 +840,11 @@
     }
     const total = tokenValue !== null && typeof tokenValue.total === "number" ? tokenValue.total : null;
     const missing = tokenValue !== null && tokenValue.missing === true;
-    totalRow.textContent = copy.tokenLabel + (total === null ? "…" : missing ? "—" : formatCompactTokens(total));
+    const totalText = copy.tokenLabel + (total === null ? "…" : missing ? "—" : formatCompactTokens(total));
+    if (totalRow.textContent !== totalText) totalRow.textContent = totalText;
     if (tokenValue !== null) {
-      totalRow.title = copy.tokenHint.replaceAll("{exact}", String(tokenValue.total)).replaceAll("{sessions}", String(tokenValue.countedSessions ?? 0)).replaceAll("{all}", String(tokenValue.sessions ?? 0));
+      const hint = copy.tokenHint.replaceAll("{exact}", String(tokenValue.total)).replaceAll("{sessions}", String(tokenValue.countedSessions ?? 0)).replaceAll("{all}", String(tokenValue.sessions ?? 0));
+      if (totalRow.title !== hint) totalRow.title = hint;
     }
     const windowHint = (payload, template) => {
       if (payload === null || typeof payload !== "object" || typeof payload.tokens !== "number") {
@@ -808,12 +854,16 @@
     };
     const monthly = tokenValue?.monthly ?? null;
     const monthlyTokens = monthly !== null && typeof monthly.tokens === "number" ? monthly.tokens : null;
-    monthRow.textContent = copy.tokenMonthLabel + (monthlyTokens === null ? "—" : formatCompactTokens(monthlyTokens));
-    monthRow.title = windowHint(monthly, copy.tokenMonthHint);
+    const monthText = copy.tokenMonthLabel + (monthlyTokens === null ? "—" : formatCompactTokens(monthlyTokens));
+    if (monthRow.textContent !== monthText) monthRow.textContent = monthText;
+    const monthTitle = windowHint(monthly, copy.tokenMonthHint);
+    if (monthRow.title !== monthTitle) monthRow.title = monthTitle;
     const weekly = tokenValue?.weekly ?? null;
     const weeklyTokens = weekly !== null && typeof weekly.tokens === "number" ? weekly.tokens : null;
-    weekRow.textContent = copy.tokenWeekLabel + (weeklyTokens === null ? "—" : formatCompactTokens(weeklyTokens));
-    weekRow.title = windowHint(weekly, copy.tokenWeekHint);
+    const weekText = copy.tokenWeekLabel + (weeklyTokens === null ? "—" : formatCompactTokens(weeklyTokens));
+    if (weekRow.textContent !== weekText) weekRow.textContent = weekText;
+    const weekTitle = windowHint(weekly, copy.tokenWeekHint);
+    if (weekRow.title !== weekTitle) weekRow.title = weekTitle;
     return element;
   }
   function shortDate(value) {
@@ -836,6 +886,26 @@
   }
 
   // src/lib/turn-masks.js
+  function groupTurnRanges(items) {
+    const groups = [];
+    const byKey = /* @__PURE__ */ new Map();
+    for (const item of items) {
+      if (typeof item.turn !== "string" || item.turn === "") continue;
+      if (!(item.bottom > item.top)) continue;
+      const existing = byKey.get(item.turn);
+      if (existing === void 0) {
+        const group = { key: item.turn, top: item.top, bottom: item.bottom };
+        if (item.first !== void 0) group.first = item.first;
+        byKey.set(item.turn, group);
+        groups.push(group);
+      } else {
+        if (item.top < existing.top) existing.top = item.top;
+        if (item.bottom > existing.bottom) existing.bottom = item.bottom;
+      }
+    }
+    groups.sort((left, right) => left.top - right.top);
+    return groups;
+  }
   function sidePadding(gap, padding, minGap) {
     if (!Number.isFinite(gap)) return padding;
     if (gap <= 0) return 0;
@@ -932,7 +1002,7 @@
     }
     if (resizeObserver === null && typeof ResizeObserver !== "undefined" && column !== null) {
       resizeObserver = new ResizeObserver(() => {
-        scheduleTurnMaskUpdate();
+        if (!isRightbarResizing()) scheduleTurnMaskUpdate();
       });
       resizeObserver.observe(column);
     }
@@ -940,34 +1010,27 @@
     return layer;
   }
   function measureTurns(flow, originTop) {
-    const turns = [];
-    const byKey = /* @__PURE__ */ new Map();
+    const items = [];
     for (const item of flow.querySelectorAll(ITEM_SELECTOR)) {
       if (item.closest("[hidden]") !== null) continue;
       const itemRect = item.getBoundingClientRect();
       if (itemRect.width <= 0 || itemRect.height <= 0) continue;
       const turn = item.getAttribute("data-chat-turn") ?? "";
       if (turn === "") continue;
-      const top = itemRect.top - originTop;
-      const bottom = itemRect.bottom - originTop;
-      const existing = byKey.get(turn);
-      if (existing === void 0) {
-        const group = { key: turn, top, bottom, first: item };
-        byKey.set(turn, group);
-        turns.push(group);
-      } else {
-        if (top < existing.top) existing.top = top;
-        if (bottom > existing.bottom) existing.bottom = bottom;
-      }
+      items.push({
+        turn,
+        top: itemRect.top - originTop,
+        bottom: itemRect.bottom - originTop,
+        first: item
+      });
     }
-    turns.sort((left, right) => left.top - right.top);
-    return turns;
+    return groupTurnRanges(items);
   }
   function syncTurnGaps(turns) {
     const desired = /* @__PURE__ */ new Map();
     for (let index = 1; index < turns.length; index += 1) {
       const first = turns[index].first;
-      if (first !== null) desired.set(first, TURN_GAP + "px");
+      if (first !== void 0 && first !== null) desired.set(first, TURN_GAP + "px");
     }
     let changed = false;
     for (const [element] of boundaries) {
@@ -1002,13 +1065,10 @@
     const style = getComputedStyle(nextColumn);
     const paddingLeft = Number.parseFloat(style.paddingLeft) || 0;
     const paddingRight = Number.parseFloat(style.paddingRight) || 0;
-    const borderLeft = Number.parseFloat(style.borderLeftWidth) || 0;
     const borderTop = Number.parseFloat(style.borderTopWidth) || 0;
     const rect = nextColumn.getBoundingClientRect();
     const scrollTop = nextColumn.scrollTop || 0;
-    const scrollLeft = nextColumn.scrollLeft || 0;
     const originTop = rect.top + borderTop - scrollTop;
-    const originLeft = rect.left + borderLeft - scrollLeft;
     const contentWidth = Math.max(0, nextColumn.clientWidth - paddingLeft - paddingRight);
     let turns = measureTurns(flow, originTop);
     if (syncTurnGaps(turns)) turns = measureTurns(flow, originTop);
@@ -1203,10 +1263,12 @@
     return cachedContainer;
   }
   function markedPainters() {
-    for (const element of [...painterMarks]) {
-      if (!element.isConnected) painterMarks.delete(element);
+    const live = [];
+    for (const element of painterMarks) {
+      if (element.isConnected) live.push(element);
+      else painterMarks.delete(element);
     }
-    return [...painterMarks];
+    return live;
   }
   function clearPainters() {
     for (const element of painterMarks) element.removeAttribute(LIFT_ATTRIBUTE);
@@ -1235,8 +1297,27 @@
   var fullscreenTimer = 0;
   var fullscreenSuppressed = false;
   var noAnimationTimer = 0;
-  function hasExitFullscreenControl() {
-    return document.querySelector('button[aria-label="退出全屏"], button[aria-label="Exit fullscreen"]') !== null;
+  var exitFullscreenCache = { at: -Infinity, value: false };
+  function invalidateExitFullscreenCache() {
+    exitFullscreenCache = { at: -Infinity, value: false };
+  }
+  function hasExitFullscreenControl(force = false) {
+    const now = Date.now();
+    if (!force && now - exitFullscreenCache.at < 100) return exitFullscreenCache.value;
+    let present = false;
+    for (const button of document.querySelectorAll(
+      'button[aria-label="退出全屏"], button[aria-label="Exit fullscreen"]'
+    )) {
+      if (!button.isConnected) continue;
+      const rect = button.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      const style = getComputedStyle(button);
+      if (style.visibility === "hidden" || style.display === "none") continue;
+      present = true;
+      break;
+    }
+    exitFullscreenCache = { at: now, value: present };
+    return present;
   }
   function scheduleFullscreenRecheck() {
     if (fullscreenTimer !== 0) return;
@@ -1249,14 +1330,47 @@
   var frameAnimTimer = 0;
   var panelObserver = null;
   var observedPanel = null;
+  var observedPanelWidth = null;
   function observeRightPanel(panel) {
     if (typeof ResizeObserver === "undefined" || observedPanel === panel) return;
     panelObserver?.disconnect();
     observedPanel = panel;
-    panelObserver = new ResizeObserver(() => {
-      flushBackground();
+    observedPanelWidth = null;
+    panelObserver = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect?.width ?? panel.getBoundingClientRect().width;
+      const changed = observedPanelWidth !== null && Math.abs(width - observedPanelWidth) > 0.5;
+      observedPanelWidth = width;
+      if (changed) {
+        noteRightbarResize(() => {
+          invalidateExitFullscreenCache();
+          flushBackground();
+        });
+      }
+      scheduleRightPanelRefresh();
     });
     panelObserver.observe(panel);
+  }
+  var rightPanelFrame = 0;
+  var rightPanelFrameIsTimeout = false;
+  function runRightPanelRefresh() {
+    rightPanelFrame = 0;
+    markRightPanel();
+  }
+  function scheduleRightPanelRefresh() {
+    if (rightPanelFrame !== 0) return;
+    if (typeof window.requestAnimationFrame === "function") {
+      rightPanelFrameIsTimeout = false;
+      rightPanelFrame = window.requestAnimationFrame(runRightPanelRefresh);
+    } else {
+      rightPanelFrameIsTimeout = true;
+      rightPanelFrame = window.setTimeout(runRightPanelRefresh, 16);
+    }
+  }
+  function cancelRightPanelRefresh() {
+    if (rightPanelFrame === 0) return;
+    if (rightPanelFrameIsTimeout) window.clearTimeout(rightPanelFrame);
+    else window.cancelAnimationFrame(rightPanelFrame);
+    rightPanelFrame = 0;
   }
   function clearFullscreenLayer() {
     const root = document.documentElement;
@@ -1279,6 +1393,7 @@
   }
   function suppressFullscreenForExit() {
     fullscreenSuppressed = true;
+    invalidateExitFullscreenCache();
     clearFullscreenLayer();
     silenceTransitions();
     applyBackground(readSelection());
@@ -1288,11 +1403,13 @@
       panelObserver?.disconnect();
       panelObserver = null;
       observedPanel = null;
+      observedPanelWidth = null;
     }
     const outlet = document.querySelector('[data-slot="rightbar"]');
     const column2 = outlet === null ? null : outlet.parentElement;
     const panel = outlet === null ? null : outlet.querySelector('[class*="panel"]');
     const root = document.documentElement;
+    const columnWidth = column2 === null ? 0 : column2.getBoundingClientRect().width;
     const labelFull = hasExitFullscreenControl();
     if (!labelFull) fullscreenSuppressed = false;
     if (labelFull) fullscreenGraceUntil = Math.max(fullscreenGraceUntil, Date.now() + 300);
@@ -1304,11 +1421,11 @@
         { width: window.innerWidth, height: window.innerHeight }
       );
     }
-    const full = !fullscreenSuppressed && (labelFull || measured || Date.now() < fullscreenGraceUntil);
+    const full = columnWidth > 0 && !fullscreenSuppressed && (labelFull || measured || Date.now() < fullscreenGraceUntil);
     if (full) {
       if (!root.hasAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)) root.setAttribute(RIGHT_FULLSCREEN_ATTRIBUTE, "");
     } else {
-      root.removeAttribute(RIGHT_FULLSCREEN_ATTRIBUTE);
+      if (root.hasAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)) root.removeAttribute(RIGHT_FULLSCREEN_ATTRIBUTE);
       fullscreenGraceUntil = 0;
     }
     if (full && !labelFull) scheduleFullscreenRecheck();
@@ -1328,18 +1445,37 @@
       const columnLeft = column2 === null ? 0 : column2.getBoundingClientRect().left;
       const offset = Math.round(leftWidth - columnLeft);
       const width = Math.round(window.innerWidth - leftWidth);
-      root.style.setProperty("--dsh-chat-background-full-left", offset + "px");
-      root.style.setProperty("--dsh-chat-background-full-width", width + "px");
+      const leftValue = offset + "px";
+      const widthValue = width + "px";
+      if (root.style.getPropertyValue("--dsh-chat-background-full-left") !== leftValue) {
+        root.style.setProperty("--dsh-chat-background-full-left", leftValue);
+      }
+      if (root.style.getPropertyValue("--dsh-chat-background-full-width") !== widthValue) {
+        root.style.setProperty("--dsh-chat-background-full-width", widthValue);
+      }
     } else if (!full) {
-      root.style.removeProperty("--dsh-chat-background-full-left");
-      root.style.removeProperty("--dsh-chat-background-full-width");
+      if (root.style.getPropertyValue("--dsh-chat-background-full-left") !== "") {
+        root.style.removeProperty("--dsh-chat-background-full-left");
+      }
+      if (root.style.getPropertyValue("--dsh-chat-background-full-width") !== "") {
+        root.style.removeProperty("--dsh-chat-background-full-width");
+      }
     }
     observeRightPanel(panel);
   }
-  function animateLayoutFrame() {
+  function layoutFrame() {
     const outlet = document.querySelector('[data-slot="main"]');
     const column2 = outlet === null ? null : outlet.parentElement;
-    const frame2 = column2 === null ? null : column2.parentElement;
+    let frame2 = column2 === null ? null : column2.parentElement;
+    while (frame2 !== null && frame2 !== document.body && frame2 !== document.documentElement) {
+      const style = getComputedStyle(frame2);
+      if (style.display === "grid" || style.display === "inline-grid") return frame2;
+      frame2 = frame2.parentElement;
+    }
+    return column2 === null ? null : column2.parentElement;
+  }
+  function animateLayoutFrame() {
+    const frame2 = layoutFrame();
     if (frame2 === null) return;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     if (!reduced) frame2.setAttribute(FRAME_ANIMATING_ATTRIBUTE, "");
@@ -1350,9 +1486,10 @@
     }, 340);
   }
   function installRightbarGestures() {
-    let labelFull = hasExitFullscreenControl();
+    let labelFull = hasExitFullscreenControl(true);
     const observer = new MutationObserver(() => {
-      const next = hasExitFullscreenControl();
+      if (isRightbarResizing()) return;
+      const next = hasExitFullscreenControl(true);
       if (next === labelFull) return;
       labelFull = next;
       flushBackground();
@@ -1367,7 +1504,10 @@
       const target = event.target instanceof Element ? event.target.closest("button[aria-label]") : null;
       if (target === null) return;
       const label = target.getAttribute("aria-label") ?? "";
-      if (/打开右侧边栏|收起右侧边栏|open right sidebar|collapse right sidebar/i.test(label)) {
+      if (/打开右侧边栏|收起右侧边栏|open right sidebar|collapse right sidebar|close right sidebar/i.test(label)) {
+        if (/收起右侧边栏|collapse right sidebar|close right sidebar/i.test(label) && document.documentElement.hasAttribute(RIGHT_FULLSCREEN_ATTRIBUTE)) {
+          suppressFullscreenForExit();
+        }
         animateLayoutFrame();
         return;
       }
@@ -1378,6 +1518,7 @@
       }
       if (/^全屏$|^fullscreen$/i.test(label)) {
         if (document.querySelector("[data-dsh-chat-background-right-panel]") === null) return;
+        invalidateExitFullscreenCache();
         fullscreenSuppressed = false;
         silenceTransitions();
         fullscreenGraceUntil = Date.now() + 700;
@@ -1405,9 +1546,7 @@
     };
   }
   function markLayoutFrame() {
-    const outlet = document.querySelector('[data-slot="main"]');
-    const column2 = outlet === null ? null : outlet.parentElement;
-    const frame2 = column2 === null ? null : column2.parentElement;
+    const frame2 = layoutFrame();
     if (frame2 !== null && !frame2.hasAttribute(LAYOUT_FRAME_ATTRIBUTE)) frame2.setAttribute(LAYOUT_FRAME_ATTRIBUTE, "");
   }
   function markRegionColumns() {
@@ -1516,7 +1655,10 @@
     ensureBackgroundLayer(next);
     const painted = markPainters();
     const needsPaint = signature !== markSignature || container !== markContainer || painted.elements.length === 0 || painted.changed;
-    if (sameVars && !needsPaint) return;
+    if (sameVars && !needsPaint) {
+      updateTurnMasks();
+      return;
+    }
     if (needsPaint) {
       markSignature = signature;
       markContainer = container;
@@ -1548,13 +1690,14 @@
     updateTurnMasks();
   }
   function flushBackground() {
+    if (isRightbarResizing()) return;
     if (flushHandle !== 0) return;
     const run = () => {
       flushHandle = 0;
+      if (isRightbarResizing()) return;
       applyBackground(readSelection());
       renderComposerStrip();
       renderTokenTotal();
-      updateTurnMasks();
     };
     if (typeof window.requestAnimationFrame === "function") {
       flushIsTimeout = false;
@@ -1570,6 +1713,9 @@
     flushBackground();
   }
   function teardownVisuals() {
+    cancelRightPanelRefresh();
+    clearRightbarResize();
+    invalidateExitFullscreenCache();
     if (flushHandle !== 0) {
       if (flushIsTimeout) window.clearTimeout(flushHandle);
       else window.cancelAnimationFrame(flushHandle);
@@ -1586,6 +1732,7 @@
     panelObserver?.disconnect();
     panelObserver = null;
     observedPanel = null;
+    observedPanelWidth = null;
     fullscreenGraceUntil = 0;
     fullscreenSuppressed = false;
     if (noAnimationTimer !== 0) window.clearTimeout(noAnimationTimer);
@@ -1953,7 +2100,7 @@
     layer3.style.opacity = "0";
     scheduleLayer(removeLayer, duration * 1e3 + 80);
   }
-  function fadeThroughTransition(previous, next, duration) {
+  function fadeThroughTransition(next, duration) {
     const half = Math.max(40, duration * 1e3 / 2);
     const layer3 = createColorLayer(themeBaseColour());
     layer3.style.opacity = "0";
@@ -1966,7 +2113,6 @@
       layer3.style.opacity = "0";
       scheduleLayer(removeLayer, half + 80);
     }, half);
-    void previous;
   }
   function transitionTo(next) {
     const previous = readString(SELECTION_KEY);
@@ -1978,7 +2124,7 @@
       commit(next);
       return;
     }
-    if (effect === "fade-through") fadeThroughTransition(previous, next, duration);
+    if (effect === "fade-through") fadeThroughTransition(next, duration);
     else fadeTransition(previous, next, duration);
   }
   async function loadImages() {
@@ -3069,18 +3215,18 @@ ${active} [${LAYOUT_FRAME_ATTRIBUTE}][${FRAME_ANIMATING_ATTRIBUTE}] {
   transition: grid-template-columns 300ms cubic-bezier(.4, 0, .2, 1) !important;
 }
 
-/* The session list's own bottom fade ends on the fixed sidebar fill
- * (linear-gradient(to bottom, transparent, var(--dsw-specific-sidebar-fill))),
- * which becomes a light band above the account row once the sidebar is
- * transparent. Re-point its end colour at the veil so it still fades out
- * instead of leaving an edge.
+/* The session list and footer have their own bottom fade ending on the fixed
+ * sidebar fill (for example DSH 0.3's scrollFade class, a camelCase name),
+ * which becomes an opaque light/white band above the account row once the
+ * sidebar is transparent. Match fade names case-insensitively and drop their
+ * background so the wallpaper/scrim shows through.
  *
- * Scoped to the workspace slot inside the sidebar: a bare [class*="fade"] also
- * matches the conversation turn-rail masks and group-body masks, and painting a
+ * Scoped to the workspace slot / sidebar column: a bare [class*="fade" i] also
+ * matches conversation turn-rail masks and group-body masks, and painting a
  * background on those leaves visible bars (BG-03). */
-${active} [data-slot="sidebar.workspaces"] [class*="fade"],
-${active} [${SIDEBAR_COLUMN_ATTRIBUTE}] [class*="fade"] {
-  background: linear-gradient(180deg, transparent, var(--dsh-chat-background-scrim-left, transparent)) !important;
+${active} [data-slot="sidebar.workspaces"] [class*="fade" i],
+${active} [${SIDEBAR_COLUMN_ATTRIBUTE}] [class*="fade" i] {
+  background: none !important;
 }
 
 /* Windows desktop draws a 40px title-bar fill on the app frame's ::before

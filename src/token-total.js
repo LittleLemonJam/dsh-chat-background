@@ -17,6 +17,7 @@ import {
 } from './constants.js'
 import { recordDiagnostics } from './diagnostics.js'
 import { copyNow } from './i18n.js'
+import { isRightbarResizing } from './interaction.js'
 import { formatCompactTokens } from './lib/format.js'
 import { readPercent } from './storage.js'
 import { settings } from './settings.js'
@@ -24,9 +25,17 @@ import { settings } from './settings.js'
 /** Last response of the host aggregation, or null before the first answer. */
 let tokenValue = null
 
+/** One in-flight request shared by the poll, switch and visibility triggers. */
+let tokenRequest = null
+
+/** Increments on disposal so a late response cannot repaint a disabled plugin. */
+let tokenGeneration = 0
+
 /** Clear the cached value so a re-enabled plugin does not show stale data. */
 export function resetTokenTotal() {
   tokenValue = null
+  tokenRequest = null
+  tokenGeneration += 1
 }
 
 /** Cached sidebar anchor; invalidated when either endpoint is detached. */
@@ -45,9 +54,12 @@ export function applyTokenSize() {
 
 /** Ask the host half for the all-sessions total. */
 export function refreshTokenTotal() {
-  return fetch(TOKEN_URL, { headers: { accept: 'application/json' } })
+  if (tokenRequest !== null) return tokenRequest
+  const generation = tokenGeneration
+  const request = fetch(TOKEN_URL, { headers: { accept: 'application/json' } })
     .then((response) => (response.ok ? response.json() : null))
     .then((payload) => {
+      if (generation !== tokenGeneration) return payload
       if (payload !== null && typeof payload === 'object') {
         tokenValue = payload
         recordDiagnostics({
@@ -69,6 +81,11 @@ export function refreshTokenTotal() {
       recordDiagnostics({ token: { status: 'network-error', error: String(error), at: Date.now() } })
       return null
     })
+  const wrapped = request.finally(() => {
+    if (tokenRequest === wrapped) tokenRequest = null
+  })
+  tokenRequest = wrapped
+  return wrapped
 }
 
 /**
@@ -120,6 +137,7 @@ function findAccountAnchor() {
  * @returns the injected element, or null when the line is hidden.
  */
 export function renderTokenTotal() {
+  if (isRightbarResizing()) return document.querySelector(`[${TOKEN_NODE_ATTRIBUTE}]`)
   const copy = copyNow()
   const existing = document.querySelector(`[${TOKEN_NODE_ATTRIBUTE}]`)
   if (!settings().switches.token.read()) {
@@ -173,12 +191,14 @@ export function renderTokenTotal() {
   }
   const total = tokenValue !== null && typeof tokenValue.total === 'number' ? tokenValue.total : null
   const missing = tokenValue !== null && tokenValue.missing === true
-  totalRow.textContent = copy.tokenLabel + (total === null ? '…' : missing ? '—' : formatCompactTokens(total))
+  const totalText = copy.tokenLabel + (total === null ? '…' : missing ? '—' : formatCompactTokens(total))
+  if (totalRow.textContent !== totalText) totalRow.textContent = totalText
   if (tokenValue !== null) {
-    totalRow.title = copy.tokenHint
+    const hint = copy.tokenHint
       .replaceAll('{exact}', String(tokenValue.total))
       .replaceAll('{sessions}', String(tokenValue.countedSessions ?? 0))
       .replaceAll('{all}', String(tokenValue.sessions ?? 0))
+    if (totalRow.title !== hint) totalRow.title = hint
   }
   const windowHint = (payload, template) => {
     if (payload === null || typeof payload !== 'object' || typeof payload.tokens !== 'number') {
@@ -192,12 +212,16 @@ export function renderTokenTotal() {
   }
   const monthly = tokenValue?.monthly ?? null
   const monthlyTokens = monthly !== null && typeof monthly.tokens === 'number' ? monthly.tokens : null
-  monthRow.textContent = copy.tokenMonthLabel + (monthlyTokens === null ? '—' : formatCompactTokens(monthlyTokens))
-  monthRow.title = windowHint(monthly, copy.tokenMonthHint)
+  const monthText = copy.tokenMonthLabel + (monthlyTokens === null ? '—' : formatCompactTokens(monthlyTokens))
+  if (monthRow.textContent !== monthText) monthRow.textContent = monthText
+  const monthTitle = windowHint(monthly, copy.tokenMonthHint)
+  if (monthRow.title !== monthTitle) monthRow.title = monthTitle
   const weekly = tokenValue?.weekly ?? null
   const weeklyTokens = weekly !== null && typeof weekly.tokens === 'number' ? weekly.tokens : null
-  weekRow.textContent = copy.tokenWeekLabel + (weeklyTokens === null ? '—' : formatCompactTokens(weeklyTokens))
-  weekRow.title = windowHint(weekly, copy.tokenWeekHint)
+  const weekText = copy.tokenWeekLabel + (weeklyTokens === null ? '—' : formatCompactTokens(weeklyTokens))
+  if (weekRow.textContent !== weekText) weekRow.textContent = weekText
+  const weekTitle = windowHint(weekly, copy.tokenWeekHint)
+  if (weekRow.title !== weekTitle) weekRow.title = weekTitle
   return element
 }
 

@@ -31,6 +31,10 @@
       "expr": "(() => { const frame = document.querySelector('[data-dsh-chat-background-frame]'); if (frame === null) return false; return getComputedStyle(frame).transitionDuration === '0s'; })()"
     },
     {
+      "check": "the layout frame marker points at the grid container",
+      "expr": "(() => { const frame = document.querySelector('[data-dsh-chat-background-frame]'); if (frame === null) return false; const style = getComputedStyle(frame); return (style.display === 'grid' || style.display === 'inline-grid') && style.gridTemplateColumns !== 'none'; })()"
+    },
+    {
       "eval": "(() => { const frame = document.querySelector('[data-dsh-chat-background-frame]'); if (frame === null) return 'NO FRAME'; const before = frame.getAttribute('style'); frame.style.gridTemplateColumns = '280px minmax(400px, 1fr) minmax(0px, 500px)'; const duration = getComputedStyle(frame).transitionDuration; const animating = frame.hasAttribute('data-dsh-chat-background-frame-animating'); frame.setAttribute('style', before ?? ''); return JSON.stringify({ duration, animating }); })()"
     },
     {
@@ -42,7 +46,7 @@
       "expr": "(() => { const panel = document.querySelector('[data-dsh-chat-background-right-panel]'); const outlet = document.querySelector('[data-slot=\"rightbar\"]'); const column = outlet === null ? null : outlet.parentElement; if (panel === null || column === null) return false; const panelRect = panel.getBoundingClientRect(); const columnRect = column.getBoundingClientRect(); const after = getComputedStyle(column, '::after').backgroundImage; return Math.abs(panelRect.width - columnRect.width) <= 2 && Math.abs(panelRect.height - columnRect.height) <= 2 && getComputedStyle(panel).backgroundImage === 'none' && after.includes('linear-gradient') && getComputedStyle(panel).backgroundColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(column, '::after').display !== 'none'; })()"
     },
     {
-      "eval": "(async () => { const column = (slot) => { const outlet = document.querySelector('[data-slot=\"' + slot + '\"]'); return outlet === null ? null : outlet.parentElement; }; const sample = () => ({ main: Math.round(column('main')?.getBoundingClientRect().width ?? -1), right: Math.round(column('rightbar')?.getBoundingClientRect().width ?? -1) }); const frames = [sample()]; const button = [...document.querySelectorAll('button[aria-label]')].find((item) => /收起右侧边栏|collapse right sidebar|close right sidebar/i.test(item.getAttribute('aria-label'))); if (button === undefined) return 'NO COLLAPSE'; const frame = column('main')?.parentElement ?? null; button.click(); if (frame !== null) window.__rightbarDuring = { animating: frame.hasAttribute('data-dsh-chat-background-frame-animating'), duration: getComputedStyle(frame).transitionDuration }; for (const delay of [30, 80, 140, 220, 380]) { await new Promise((resolve) => setTimeout(resolve, delay)); frames.push(sample()); } window.__rightbarFrames = JSON.stringify(frames); return window.__rightbarFrames; })()"
+      "eval": "(async () => { const column = (slot) => { const outlet = document.querySelector('[data-slot=\"' + slot + '\"]'); return outlet === null ? null : outlet.parentElement; }; const sample = () => ({ main: Math.round(column('main')?.getBoundingClientRect().width ?? -1), right: Math.round(column('rightbar')?.getBoundingClientRect().width ?? -1) }); const frames = [sample()]; const button = [...document.querySelectorAll('button[aria-label]')].find((item) => /收起右侧边栏|collapse right sidebar|close right sidebar/i.test(item.getAttribute('aria-label'))); if (button === undefined) return 'NO COLLAPSE'; const frame = document.querySelector('[data-dsh-chat-background-frame]') ?? column('main')?.parentElement ?? null; button.click(); if (frame !== null) window.__rightbarDuring = { animating: frame.hasAttribute('data-dsh-chat-background-frame-animating'), duration: getComputedStyle(frame).transitionDuration }; for (const delay of [30, 80, 140, 220, 380]) { await new Promise((resolve) => setTimeout(resolve, delay)); frames.push(sample()); } window.__rightbarFrames = JSON.stringify(frames); return window.__rightbarFrames; })()"
     },
     {
       "check": "collapsing the right sidebar moves through intermediate column widths",
@@ -98,10 +102,35 @@
       "wait": 800
     },
     {
-      "eval": "(() => { const collapse = [...document.querySelectorAll('button[aria-label]')].find((button) => button.getAttribute('aria-label') === '收起右侧边栏'); collapse?.click(); return 'collapse rightbar'; })()"
+      "eval": "(() => { const collapse = [...document.querySelectorAll('button[aria-label]')].find((button) => /收起右侧边栏|collapse right sidebar|close right sidebar/i.test(button.getAttribute('aria-label'))); collapse?.click(); return 'collapse rightbar'; })()"
     },
     {
       "wait": 800
+    },
+    {
+      "log": "collapsing a fullscreen right sidebar clears the fullscreen overlay"
+    },
+    {
+      "eval": "(() => { const button = [...document.querySelectorAll('button[aria-label]')].find((item) => /打开右侧边栏|open right sidebar/i.test(item.getAttribute('aria-label'))); button?.click(); return button === undefined ? 'MISSING OPEN' : 'clicked open'; })()"
+    },
+    {
+      "wait": 1600
+    },
+    {
+      "eval": "(() => { const target = [...document.querySelectorAll('button[aria-label]')].find((button) => /^全屏$|^fullscreen$/i.test(button.getAttribute('aria-label'))); target?.click(); return target === undefined ? 'NO FULLSCREEN' : 'fullscreen'; })()"
+    },
+    {
+      "wait": 3500
+    },
+    {
+      "eval": "(() => { const collapse = [...document.querySelectorAll('button[aria-label]')].find((button) => /收起右侧边栏|collapse right sidebar|close right sidebar/i.test(button.getAttribute('aria-label'))); collapse?.click(); return collapse === undefined ? 'NO COLLAPSE' : 'collapse rightbar'; })()"
+    },
+    {
+      "eval": "(async () => { const deadline=Date.now()+5000; let state=null; while(Date.now()<deadline){ const root=document.documentElement; const main=document.querySelector('[data-slot=\"main\"]')?.parentElement??null; const panel=document.querySelector('[data-dsh-chat-background-right-panel]'); const outlet=document.querySelector('[data-slot=\"rightbar\"]'); const column=outlet===null?null:outlet.parentElement; const center=document.elementFromPoint(window.innerWidth/2, window.innerHeight/2); const covered=center instanceof Element && center.closest('[data-dsh-chat-background-right-panel]') !== null; state={ root:root.hasAttribute('data-dsh-chat-background-right-fullscreen'), mainVisible:main!==null && getComputedStyle(main).visibility === 'visible', panelFull:panel!==null && panel.hasAttribute('data-dsh-chat-background-right-panel-full'), panelBg:panel===null?null:getComputedStyle(panel).backgroundImage, columnWidth:column===null?null:column.getBoundingClientRect().width, covered }; if (state.root===false && state.mainVisible && state.panelFull===false && state.panelBg==='none' && state.columnWidth===0 && !state.covered) break; await new Promise((resolve)=>setTimeout(resolve, 100)); } window.__fullscreenCollapse=JSON.stringify(state); return window.__fullscreenCollapse; })()"
+    },
+    {
+      "check": "collapsing while fullscreen restores the main window and removes the overlay",
+      "expr": "(() => { const state=JSON.parse(window.__fullscreenCollapse ?? 'null'); return state !== null && state.root===false && state.mainVisible && state.panelFull===false && state.panelBg==='none' && state.columnWidth===0 && !state.covered; })()"
     }
   ]
 }

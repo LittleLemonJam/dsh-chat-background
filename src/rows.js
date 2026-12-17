@@ -67,7 +67,7 @@ import { applyTokenSize } from './token-total.js'
  * control (`BG-21`). `status` holds optional live notices under the description.
  * @param props - row copy, control nodes and an optional status node.
  */
-export function Row({ title, description, children, disabled, status }) {
+function Row({ title, description, children, disabled, status }) {
   const titleId = useId()
   const descriptionId = useId()
   const hasDescription = typeof description === 'string' && description !== ''
@@ -97,7 +97,7 @@ export function Row({ title, description, children, disabled, status }) {
  * The error is stored as a dictionary key rather than as rendered text so a
  * language switch mid-error still renders the right copy (`BG-19`).
  */
-export function BackgroundRow() {
+function BackgroundRow() {
   const copy = useCopy()
   const [images, setImages] = useState(null)
   const [folder, setFolder] = useState('')
@@ -253,7 +253,7 @@ export function BackgroundRow() {
 /**
  * Background display mode: one fixed image or an automatic rotation.
  */
-export function ModeRow() {
+function ModeRow() {
   const copy = useCopy()
   const [mode, setMode] = useState(() => (readRotationMode() ? 'rotation' : 'fixed'))
   const change = (next) => {
@@ -282,7 +282,7 @@ export function ModeRow() {
  * Rotation effect, duration and interval. The two sliders share one row so the
  * group row can stay directly below, matching the requested layout.
  */
-export function RotationEffectRow() {
+function RotationEffectRow() {
   const copy = useCopy()
   const [effect, setEffect] = useState(() => readRotationEffect())
   const [duration, setDuration] = useState(() => readRotationDuration())
@@ -366,7 +366,7 @@ export function RotationEffectRow() {
 /**
  * Library checkboxes limiting which images the rotation may use.
  */
-export function RotationGroupRow() {
+function RotationGroupRow() {
   const copy = useCopy()
   const [images, setImages] = useState(null)
   const [selected, setSelected] = useState(() => readRotationGroup())
@@ -562,7 +562,7 @@ export function RotationGroupRow() {
  * renders through here, so they stay visually and behaviourally identical.
  * @param props - the switch, plus the row's title and description.
  */
-export function SwitchRow({ setting, title, description }) {
+function SwitchRow({ setting, title, description }) {
   const enabled = setting.useEnabled()
   return h(
     Row,
@@ -585,7 +585,7 @@ export function SwitchRow({ setting, title, description }) {
  * a reset button.
  * @param props - the colour setting plus the row's title and description.
  */
-export function ColorRow({ setting, title, description }) {
+function ColorRow({ setting, title, description }) {
   const copy = useCopy()
   const { color, change, reset } = setting.useColor()
   return h(
@@ -647,7 +647,7 @@ function useScrimTheme() {
  *   suffix, the side effect to run after the value changed, and whether the
  *   value belongs to the scrim group.
  */
-export function ActiveSliderRow({
+function ActiveSliderRow({
   storageKey,
   minimum,
   maximum,
@@ -705,7 +705,7 @@ export function ActiveSliderRow({
 }
 
 /** Left sidebar scrim layer. */
-export function ScrimLeftRow() {
+function ScrimLeftRow() {
   const copy = useCopy()
   return h(ActiveSliderRow, {
     storageKey: SCRIM_LEFT_KEY,
@@ -718,7 +718,7 @@ export function ScrimLeftRow() {
 }
 
 /** Whole main-window scrim layer. */
-export function ScrimWindowRow() {
+function ScrimWindowRow() {
   const copy = useCopy()
   return h(ActiveSliderRow, {
     storageKey: SCRIM_WINDOW_KEY,
@@ -731,7 +731,7 @@ export function ScrimWindowRow() {
 }
 
 /** Text-card scrim layer (one card per conversation turn). */
-export function ScrimTextRow() {
+function ScrimTextRow() {
   const copy = useCopy()
   return h(ActiveSliderRow, {
     storageKey: SCRIM_MAIN_KEY,
@@ -744,7 +744,7 @@ export function ScrimTextRow() {
 }
 
 /** Right sidebar scrim layer. */
-export function ScrimRightRow() {
+function ScrimRightRow() {
   const copy = useCopy()
   return h(ActiveSliderRow, {
     storageKey: SCRIM_RIGHT_KEY,
@@ -757,7 +757,7 @@ export function ScrimRightRow() {
 }
 
 /** Whether the four scrim sliders keep separate light/dark values. */
-export function ScrimFollowRow() {
+function ScrimFollowRow() {
   const copy = useCopy()
   return h(SwitchRow, {
     setting: settings().switches.scrimTheme,
@@ -767,7 +767,7 @@ export function ScrimFollowRow() {
 }
 
 /** Bar under the composer: on/off. */
-export function StripRow() {
+function StripRow() {
   const copy = useCopy()
   return h(SwitchRow, {
     setting: settings().switches.strip,
@@ -777,7 +777,7 @@ export function StripRow() {
 }
 
 /** Bar colour row. */
-export function StripColorRow() {
+function StripColorRow() {
   const copy = useCopy()
   return h(ColorRow, {
     setting: settings().colors.strip,
@@ -787,7 +787,7 @@ export function StripColorRow() {
 }
 
 /** Task progress bar: on/off. */
-export function ProgressRow() {
+function ProgressRow() {
   const copy = useCopy()
   return h(SwitchRow, {
     setting: settings().switches.progress,
@@ -797,7 +797,7 @@ export function ProgressRow() {
 }
 
 /** Progress fill colour row. */
-export function ProgressColorRow() {
+function ProgressColorRow() {
   const copy = useCopy()
   return h(ColorRow, {
     setting: settings().colors.progress,
@@ -807,7 +807,7 @@ export function ProgressColorRow() {
 }
 
 /** Total token line: on/off. */
-export function TokenRow() {
+function TokenRow() {
   const copy = useCopy()
   return h(SwitchRow, {
     setting: settings().switches.token,
@@ -817,7 +817,7 @@ export function TokenRow() {
 }
 
 /** Font size of the total-token line. */
-export function TokenSizeRow() {
+function TokenSizeRow() {
   const copy = useCopy()
   return h(ActiveSliderRow, {
     storageKey: TOKEN_SIZE_KEY,

@@ -34,6 +34,7 @@
 │    src/index.js            入口：绑定 React → createPlugin → apply                       │
 │    src/plugin.js           创建设置实例、应用持久状态、注册槽位/观察者/轮询                │
 │    src/background.js       应用图片/侧栏/滑杆，测量不透明容器，rAF 合并 flush              │
+│    src/interaction.js      右栏拖拽期间的刷新延迟与合并状态                              │
 │    src/strip.js            输入栏下方背景条（两锚点测量 + ResizeObserver）                │
 │    src/progress.js         任务进度条（todos 投影 / 本轮步数估算）                        │
 │    src/token-total.js      侧栏 Token 行注入与轮询                                        │
@@ -97,7 +98,7 @@ composer 包装层 ResizeObserver（纯样式尺寸） ──┘        ├─ a
 - 目录或投影缓存读失败 → `500`，日志走 `ctx.logger.warn`；
 - 每条路由都经过请求栅栏（Host/Origin/Sec-Fetch，见 §8）；错误响应同样带安全头；
 - 图片超过 64 MB 返回 `413`；/files 只服务当前目录清单中的真实文件名；
-- token 扫描优先走宿主服务，回退到磁盘时缓存 10 秒；文件夹在首次请求时按需创建；
+- token 扫描优先走宿主服务（0.3 使用 `sessionProjections.getProjectionsFromCache`，0.2.x 回退 `sessionProjectionCache.cachedSnapshot`），再回退磁盘时缓存 10 秒；文件夹在首次请求时按需创建；
 - token 扫描对单个投影文件有 **8 MB 上限**（`MAX_PROJECTION_BYTES`），超大的异常文件按不参与统计处理。
 
 设计约束：宿主半**只 import `node:` 内置模块**。profile 安装的包解析不到 DSH 安装目录里的
@@ -201,10 +202,15 @@ DSH 升级可能改变 DOM，插件的脆弱点与处理方式如下：
   背景图启用时该伪元素恢复透明，交给壁纸和「主窗口遮罩层」。
 - **平台表面**：Windows 标题栏 `html[data-windows-titlebar] [class*=frame]::before`、macOS 侧栏
   `background-image` 渐变、`forced-colors` / `prefers-reduced-transparency` 分别有专门规则（`src/styles.js`）。
+- **右栏全屏状态**：只有右栏列宽大于 0 且「退出全屏」控件仍有可见盒时才保留全屏标记；
+  全屏时直接收起右栏，隐藏面板里的按钮不会再让主窗口保持在 `visibility: hidden` 和全屏遮罩下。
+- **右栏拖拽性能**：右栏宽度连续变化时，`panelObserver` 只调度轻量的 `markRightPanel`；
+  `src/interaction.js` 记录拖拽状态，轮次遮罩、输入栏、Token 等全量刷新等宽度稳定 140ms 后再统一执行。
 - **可观测性**：宿主 `/health` 与浏览器 `window.__dshcb.diagnostics()` 报告版本、限制、栅栏与各锚点选择结果；
   功能静默降级时可据此定位（`src/diagnostics.js`）。
 - **兼容声明**是 `engines.dsh`（`>=0.2.1-rc.3`）与 `dsh.compatibility.dshReleases` 的已验证版本表；
-  0.2.1/0.2.2 的槽位与 DOM 由同一组稳定钩子覆盖，页面页头规则和会话重测在缺少对应结构时自动降级；
+  0.2.1/0.2.2/0.3 的槽位与 DOM 由同一组稳定钩子覆盖，页面页头规则、投影读取和会话重测在缺少对应结构时自动降级；
+  DSH 0.3 的总 token 聚合使用 `sessionProjections.getProjectionsFromCache`，旧版本保留 `sessionProjectionCache.cachedSnapshot` 回退；
   0.2.0 缺少 composer/settings 槽位，不支持。
 
 ## 9. 扩展指南

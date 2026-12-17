@@ -51,7 +51,7 @@ Check **Plugins → Installed** to confirm `dsh-chat-background` is enabled.
 dsh plugin --profile desktop add dsh-chat-background
 ```
 
-The npm package tracks the GitHub release (currently `1.2.1`); either channel works.
+The source version is `1.2.3` (npm still carries `1.2.1`; the new release is pending); either channel works.
 
 ### Manual install
 
@@ -88,12 +88,12 @@ creates it automatically. Drop images in, then press **Rescan** under **Settings
 
 ## Compatibility
 
-| Item             | Value                                                                  |
-| ---------------- | ---------------------------------------------------------------------- |
-| Verified DSH     | `0.2.1-rc.3` (smoke), `0.2.1-rc.5` (full E2E), `0.2.2-rc.3` (full E2E) |
-| DSH requirement  | `>=0.2.1-rc.3` (0.2.0 lacks the composer/settings slots)               |
-| Node requirement | `^22.19.0 \|\| >=24.0.0`                                               |
-| Platforms        | Windows / macOS / Linux desktop                                        |
+| Item             | Value                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Verified DSH     | `0.2.1-rc.3` (smoke), `0.2.1-rc.5` (full E2E), `0.2.2-rc.3` (full E2E), `0.3.0-rc.2` (full E2E), `0.3.0-rc.4` (full E2E) |
+| DSH requirement  | `>=0.2.1-rc.3` (0.2.0 lacks the composer/settings slots)                                                                 |
+| Node requirement | `^22.19.0 \|\| >=24.0.0`                                                                                                 |
+| Platforms        | Windows / macOS / Linux desktop                                                                                          |
 
 When the GUI is opened through a non-loopback address (reverse proxy or remote access), the image and token routes are
 rejected by the request fence by default; set `DSH_CHAT_BACKGROUND_ALLOWED_HOSTS=<your-host>` for a trusted proxy.

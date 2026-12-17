@@ -8,8 +8,8 @@
  */
 
 /**
- * @typedef {{ turn: string, top: number, bottom: number }} FlowRange
- * @typedef {{ key: string, top: number, bottom: number }} TurnRange
+ * @typedef {{ turn: string, top: number, bottom: number, first?: Element }} FlowRange
+ * @typedef {{ key: string, top: number, bottom: number, first?: Element }} TurnRange
  * @typedef {{ key: string, top: number, height: number }} TurnCard
  */
 
@@ -29,6 +29,7 @@ export function groupTurnRanges(items) {
     const existing = byKey.get(item.turn)
     if (existing === undefined) {
       const group = { key: item.turn, top: item.top, bottom: item.bottom }
+      if (item.first !== undefined) group.first = item.first
       byKey.set(item.turn, group)
       groups.push(group)
     } else {

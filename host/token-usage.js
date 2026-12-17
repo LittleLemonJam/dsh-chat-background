@@ -3,12 +3,14 @@
  *
  * Two data sources, preferred first:
  *
- *  1. the documented Host services `sessionPersistence.list()` plus
- *     `sessionProjectionCache.cachedSnapshot(header, ['tokenUsage'])`. They
- *     return the cached `tokenUsage` projection value directly, are independent
- *     of the projection cache's on-disk layout, and work with any storage
- *     backend (`SEC` / implementation review: the disk layout is an
- *     implementation detail and may change between DSH versions);
+ *  1. the documented Host services `sessionPersistence.list()` plus the
+ *     cached projection reader. DSH 0.3 reads through
+ *     `sessionProjections.getProjectionsFromCache(header, ['tokenUsage'], ...)`;
+ *     older compositions expose `sessionProjectionCache.cachedSnapshot` instead.
+ *     Both return the cached `tokenUsage` projection value directly, are
+ *     independent of the on-disk layout, and work with any storage backend
+ *     (`SEC` / implementation review: the disk layout is an implementation
+ *     detail and may change between DSH versions);
  *  2. the original straight scan of
  *     `<dsh home>/storages/session_projcache/sessions/*.json`, used when those
  *     services are not mounted (older composition, headless profile).
@@ -45,7 +47,7 @@ export function emptyTotals() {
  * @returns results in input order.
  */
 async function mapWithConcurrency(items, limit, worker) {
-  const results = new Array(items.length)
+  const results = Array.from({ length: items.length })
   let cursor = 0
   const run = async () => {
     while (cursor < items.length) {
@@ -80,12 +82,22 @@ function foldTokenValue(value, totals) {
 /**
  * Sum token usage through the documented Host services.
  *
- * `cachedSnapshot` is documented as "as stale as the last durable checkpoint but
- * never wrong", which matches what the on-disk scan would see.
- * @param options - the two Host services.
+ * DSH 0.3 removed `sessionProjectionCache.cachedSnapshot`; its replacement is
+ * `sessionProjections.getProjectionsFromCache(header, keys, { acceptLowerFormatVersion: true })`.
+ * Keep the old reader as a fallback so the same bundle still works on DSH 0.2.x.
+ * Both are zero-I/O reads of the persisted projection cache.
+ * @param options - the persistence service plus either cached-projection reader.
  * @returns the summed buckets plus session counts, or null when nothing is readable.
  */
-export async function readTokenTotalsFromServices({ persistence, projectionCache }) {
+export async function readTokenTotalsFromServices({ persistence, projections, projectionCache }) {
+  const readSnapshot =
+    typeof projections?.getProjectionsFromCache === 'function'
+      ? (header) =>
+          projections.getProjectionsFromCache(header, [TOKEN_PROJECTION_KEY], { acceptLowerFormatVersion: true })
+      : typeof projectionCache?.cachedSnapshot === 'function'
+        ? (header) => projectionCache.cachedSnapshot(header, [TOKEN_PROJECTION_KEY])
+        : null
+  if (typeof persistence?.list !== 'function' || readSnapshot === null) return null
   const sessions = await persistence.list()
   if (!Array.isArray(sessions)) return null
   const totals = emptyTotals()
@@ -93,7 +105,7 @@ export async function readTokenTotalsFromServices({ persistence, projectionCache
   for (const session of sessions) {
     let snapshot
     try {
-      snapshot = projectionCache.cachedSnapshot(session?.header, [TOKEN_PROJECTION_KEY])
+      snapshot = readSnapshot(session?.header)
     } catch {
       continue
     }

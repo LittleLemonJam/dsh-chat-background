@@ -61,9 +61,10 @@ test('readMonthlyTokens: sums only the current calendar month', () => {
   assert.equal(monthly.days, 2)
 })
 
-test('readWeeklyTokens: uses the subscription window token count and reset', () => {
+test('readWeeklyTokens: sums the local-day tokens inside the subscription window', () => {
   const weekly = readWeeklyTokens(LEDGER, NOW)
-  assert.equal(weekly.tokens, 1234)
+  assert.equal(weekly.tokens, 333)
+  assert.equal(weekly.days, 1)
   assert.equal(weekly.percent, 25)
   assert.equal(weekly.windowStart, '2026-11-09T00:00:00.000Z')
   assert.equal(weekly.windowEnd, '2026-11-16T00:00:00.000Z')
@@ -86,7 +87,7 @@ test('readWeeklyTokens: returns null when there is no subscription sample', () =
 test('readTokenWindowsFromLedger: returns both windows', () => {
   const windows = readTokenWindowsFromLedger(LEDGER, NOW)
   assert.equal(windows.monthly.tokens, 555)
-  assert.equal(windows.weekly.tokens, 1234)
+  assert.equal(windows.weekly.tokens, 333)
 })
 
 test('readTokenWindows: missing ledger is unavailable, not an error', async () => {

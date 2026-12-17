@@ -111,6 +111,10 @@
       "expr": "(() => { const pane = document.querySelector('[data-slot=\"rightbar\"] section'); if (pane === null) return 'NO PANE'; const style = getComputedStyle(pane); return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none'; })()"
     },
     {
+      "check": "sidebar fade does not paint an opaque theme fill over the background",
+      "expr": "(() => { const fades = [...document.querySelectorAll('[class*=\"fade\" i]')].filter((el) => el.closest('[data-dsh-chat-background-column]') !== null); return fades.every((el) => { const style = getComputedStyle(el); return style.backgroundImage === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)'; }); })()"
+    },
+    {
       "click": "[aria-label=\"收起右侧边栏\"]"
     },
     {

@@ -19,10 +19,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** Profile name the end-to-end instance boots. */
-export const PROFILE_NAME = 'e2e'
+const PROFILE_NAME = 'e2e'
 
 /** Image the suites seed as the selected background. */
-export const SAMPLE_BACKGROUND = 'sample-background.png'
+const SAMPLE_BACKGROUND = 'sample-background.png'
 
 /** A two-frame 64×64 GIF used by the animated-background test. */
 const ANIMATED_GIF_BASE64 =

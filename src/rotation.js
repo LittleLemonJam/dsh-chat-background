@@ -80,7 +80,6 @@ export function readRotationGroup() {
   }
 }
 
-/** Remove the temporary transition layer. */
 /** Schedule a layer cleanup and remove its id from the tracking array. */
 function scheduleLayer(fn, delay) {
   const id = window.setTimeout(() => {
@@ -156,7 +155,7 @@ function fadeTransition(previous, next, duration) {
 }
 
 /** Fade to the theme base, swap the image, then fade back in. */
-function fadeThroughTransition(previous, next, duration) {
+function fadeThroughTransition(next, duration) {
   const half = Math.max(40, (duration * 1000) / 2)
   const layer = createColorLayer(themeBaseColour())
   layer.style.opacity = '0'
@@ -169,8 +168,6 @@ function fadeThroughTransition(previous, next, duration) {
     layer.style.opacity = '0'
     scheduleLayer(removeLayer, half + 80)
   }, half)
-  /* `previous` is kept for symmetry/documentation of the effect. */
-  void previous
 }
 
 /** Switch the active image, honouring the effect and duration. */
@@ -184,7 +181,7 @@ function transitionTo(next) {
     commit(next)
     return
   }
-  if (effect === 'fade-through') fadeThroughTransition(previous, next, duration)
+  if (effect === 'fade-through') fadeThroughTransition(next, duration)
   else fadeTransition(previous, next, duration)
 }
 
